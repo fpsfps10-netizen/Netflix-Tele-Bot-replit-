@@ -78,9 +78,32 @@ bot.hears("📋 حالتي", async (ctx) => {
   );
 });
 
-bot.hears("🏠 طلب كود نيتفليكس", (ctx) => {
+bot.hears("🏠 طلب كود نيتفليكس", async (ctx) => {
   delete tempState[ctx.from.id];
-  ctx.reply("✅ نظام الأكواد التلقائي نشط.");
+  const [user] = await db
+    .select()
+    .from(subscribersTable)
+    .where(eq(subscribersTable.id, ctx.from.id));
+
+  if (!user || !user.expiryDate) {
+    return ctx.reply("ℹ️ لا يوجد اشتراك مسجل. تواصل مع المشرف للتفعيل.");
+  }
+
+  const expiry = new Date(user.expiryDate);
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  expiry.setHours(0, 0, 0, 0);
+
+  if (expiry < today) {
+    return ctx.reply(
+      `❌ اشتراكك منتهٍ منذ ${user.expiryDate}.\nيرجى التجديد للاستمرار في استقبال الأكواد.`,
+      Markup.inlineKeyboard([
+        [Markup.button.url("🟢 تجديد الآن", "https://wa.me/213555862000")],
+      ]),
+    );
+  }
+
+  ctx.reply("✅ اشتراكك نشط. سيصلك كود نيتفليكس تلقائياً عند الطلب.");
 });
 
 bot.hears("📞 الدعم", (ctx) => {
@@ -149,7 +172,21 @@ export async function sendCodeToUser(email: string, code: string) {
     .select()
     .from(subscribersTable)
     .where(eq(subscribersTable.email, email));
+
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+
   for (const user of users) {
+    if (!user.expiryDate) continue;
+
+    const expiry = new Date(user.expiryDate);
+    expiry.setHours(0, 0, 0, 0);
+
+    if (expiry < today) {
+      logger.info({ userId: user.id, email }, "Skipping expired subscriber for code forwarding");
+      continue;
+    }
+
     await bot.telegram.sendMessage(
       user.id,
       `📩 <b>وصلك كود جديد!</b>\n🔢 الكود: <code>${code}</code>`,
