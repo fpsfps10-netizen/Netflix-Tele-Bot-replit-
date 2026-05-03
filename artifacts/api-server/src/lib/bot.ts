@@ -167,7 +167,11 @@ bot.on("text", async (ctx, next) => {
   }
 });
 
-export async function sendCodeToUser(email: string, code: string) {
+export async function sendCodeToUser(
+  email: string,
+  code: string | null,
+  tvLink: string | null,
+) {
   const users = await db
     .select()
     .from(subscribersTable)
@@ -187,11 +191,27 @@ export async function sendCodeToUser(email: string, code: string) {
       continue;
     }
 
-    await bot.telegram.sendMessage(
-      user.id,
-      `📩 <b>وصلك كود جديد!</b>\n🔢 الكود: <code>${code}</code>`,
-      { parse_mode: "HTML" },
-    );
+    const isTv = /tv/i.test(user.name);
+
+    if (isTv && tvLink) {
+      await bot.telegram.sendMessage(
+        user.id,
+        `📺 <b>رابط تأكيد التلفاز!</b>\n\nاضغط على الرابط أدناه لتأكيد دخول التلفاز:\n${tvLink}`,
+        { parse_mode: "HTML" },
+      );
+    } else if (!isTv && code) {
+      await bot.telegram.sendMessage(
+        user.id,
+        `📩 <b>وصلك كود جديد!</b>\n🔢 الكود: <code>${code}</code>`,
+        { parse_mode: "HTML" },
+      );
+    } else if (code) {
+      await bot.telegram.sendMessage(
+        user.id,
+        `📩 <b>وصلك كود جديد!</b>\n🔢 الكود: <code>${code}</code>`,
+        { parse_mode: "HTML" },
+      );
+    }
   }
 }
 
