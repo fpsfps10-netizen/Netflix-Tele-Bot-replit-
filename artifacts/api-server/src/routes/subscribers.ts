@@ -1,23 +1,47 @@
 import { Router } from "express";
 import { db } from "@workspace/db";
-import { subscribersTable, updateSubscriberSchema } from "@workspace/db";
+import { subscribersTable, updateSubscriberSchema, netflixAccountsTable } from "@workspace/db";
 import { eq } from "drizzle-orm";
 
 const router = Router();
 
 router.get("/subscribers", async (req, res) => {
   const users = await db
-    .select()
+    .select({
+      id: subscribersTable.id,
+      name: subscribersTable.name,
+      email: subscribersTable.email,
+      profileName: subscribersTable.profileName,
+      expiryDate: subscribersTable.expiryDate,
+      supplierId: subscribersTable.supplierId,
+      netflixAccountId: subscribersTable.netflixAccountId,
+      createdAt: subscribersTable.createdAt,
+      updatedAt: subscribersTable.updatedAt,
+      netflixEmail: netflixAccountsTable.email,
+    })
     .from(subscribersTable)
-    .orderBy(subscribersTable.createdAt);
+    .leftJoin(netflixAccountsTable, eq(subscribersTable.netflixAccountId, netflixAccountsTable.id))
+    .orderBy(netflixAccountsTable.email, subscribersTable.name);
   res.json(users);
 });
 
 router.get("/subscribers/:id", async (req, res) => {
   const id = Number(req.params.id);
   const [user] = await db
-    .select()
+    .select({
+      id: subscribersTable.id,
+      name: subscribersTable.name,
+      email: subscribersTable.email,
+      profileName: subscribersTable.profileName,
+      expiryDate: subscribersTable.expiryDate,
+      supplierId: subscribersTable.supplierId,
+      netflixAccountId: subscribersTable.netflixAccountId,
+      createdAt: subscribersTable.createdAt,
+      updatedAt: subscribersTable.updatedAt,
+      netflixEmail: netflixAccountsTable.email,
+    })
     .from(subscribersTable)
+    .leftJoin(netflixAccountsTable, eq(subscribersTable.netflixAccountId, netflixAccountsTable.id))
     .where(eq(subscribersTable.id, id));
   if (!user) return res.status(404).json({ error: "Not found" });
   res.json(user);

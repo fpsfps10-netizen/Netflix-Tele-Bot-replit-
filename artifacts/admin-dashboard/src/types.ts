@@ -6,6 +6,7 @@ export interface Subscriber {
   expiryDate: string;
   supplierId: number | null;
   netflixAccountId: number | null;
+  netflixEmail: string | null;
   createdAt: string;
   updatedAt: string;
 }
