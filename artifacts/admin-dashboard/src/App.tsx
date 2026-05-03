@@ -7,6 +7,8 @@ import { Layout } from "@/components/layout";
 import Dashboard from "@/pages/dashboard";
 import Subscribers from "@/pages/subscribers";
 import EditSubscriber from "@/pages/edit-subscriber";
+import Suppliers from "@/pages/suppliers";
+import SupplierForm from "@/pages/supplier-form";
 
 const queryClient = new QueryClient();
 
@@ -17,6 +19,9 @@ function Router() {
         <Route path="/" component={Dashboard} />
         <Route path="/subscribers" component={Subscribers} />
         <Route path="/subscribers/:id/edit" component={EditSubscriber} />
+        <Route path="/suppliers" component={Suppliers} />
+        <Route path="/suppliers/new" component={SupplierForm} />
+        <Route path="/suppliers/:id/edit" component={SupplierForm} />
         <Route component={NotFound} />
       </Switch>
     </Layout>

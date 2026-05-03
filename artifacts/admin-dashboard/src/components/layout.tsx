@@ -1,5 +1,5 @@
 import { Link, useLocation } from "wouter";
-import { LayoutDashboard, Users } from "lucide-react";
+import { LayoutDashboard, Users, Store } from "lucide-react";
 
 export function Layout({ children }: { children: React.ReactNode }) {
   const [location] = useLocation();
@@ -22,6 +22,10 @@ export function Layout({ children }: { children: React.ReactNode }) {
           <Link href="/subscribers" className={`flex items-center gap-3 px-4 py-3 rounded-md transition-colors ${location.startsWith("/subscribers") ? "bg-primary/10 text-primary font-medium" : "hover:bg-muted text-muted-foreground"}`}>
             <Users className="h-5 w-5" />
             <span>المشتركين</span>
+          </Link>
+          <Link href="/suppliers" className={`flex items-center gap-3 px-4 py-3 rounded-md transition-colors ${location.startsWith("/suppliers") ? "bg-primary/10 text-primary font-medium" : "hover:bg-muted text-muted-foreground"}`}>
+            <Store className="h-5 w-5" />
+            <span>الموردون</span>
           </Link>
         </nav>
       </aside>

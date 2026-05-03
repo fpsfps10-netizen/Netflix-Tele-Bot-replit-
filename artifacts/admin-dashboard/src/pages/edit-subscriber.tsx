@@ -4,6 +4,7 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
 import { useSubscriber, useUpdateSubscriber } from "@/hooks/use-subscribers";
+import { useSuppliers } from "@/hooks/use-suppliers";
 import { Button } from "@/components/ui/button";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
@@ -15,13 +16,15 @@ import { ArrowRight } from "lucide-react";
 const formSchema = z.object({
   email: z.string().email("البريد الإلكتروني غير صالح"),
   profileName: z.string().min(1, "اسم الملف الشخصي مطلوب"),
-  expiryDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "الصيغة يجب أن تكون YYYY-MM-DD")
+  expiryDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "الصيغة يجب أن تكون YYYY-MM-DD"),
+  supplierId: z.coerce.number().nullable().optional(),
 });
 
 export default function EditSubscriber() {
   const { id } = useParams<{ id: string }>();
   const [, setLocation] = useLocation();
   const { data: subscriber, isLoading } = useSubscriber(id || "");
+  const { data: suppliers } = useSuppliers();
   const updateMutation = useUpdateSubscriber();
   const { toast } = useToast();
 
@@ -31,6 +34,7 @@ export default function EditSubscriber() {
       email: "",
       profileName: "",
       expiryDate: "",
+      supplierId: null,
     },
   });
 
@@ -40,6 +44,7 @@ export default function EditSubscriber() {
         email: subscriber.email,
         profileName: subscriber.profileName,
         expiryDate: subscriber.expiryDate,
+        supplierId: subscriber.supplierId || null,
       });
     }
   }, [subscriber, form]);
@@ -47,7 +52,13 @@ export default function EditSubscriber() {
   const onSubmit = (values: z.infer<typeof formSchema>) => {
     if (!id) return;
     
-    updateMutation.mutate({ id, data: values }, {
+    // Convert empty string/0 to null for supplierId if needed, though coerce should handle it
+    const data = {
+      ...values,
+      supplierId: values.supplierId ? values.supplierId : null,
+    };
+    
+    updateMutation.mutate({ id, data }, {
       onSuccess: () => {
         toast({
           title: "تم التحديث",
@@ -72,6 +83,7 @@ export default function EditSubscriber() {
         <Card className="bg-card">
           <CardHeader><Skeleton className="h-6 w-32 bg-muted" /></CardHeader>
           <CardContent className="space-y-4">
+            <Skeleton className="h-10 w-full bg-muted" />
             <Skeleton className="h-10 w-full bg-muted" />
             <Skeleton className="h-10 w-full bg-muted" />
             <Skeleton className="h-10 w-full bg-muted" />
@@ -133,6 +145,34 @@ export default function EditSubscriber() {
                     <FormLabel>تاريخ الانتهاء</FormLabel>
                     <FormControl>
                       <Input type="date" {...field} className="bg-background border-input w-full" dir="ltr" />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+              
+              <FormField
+                control={form.control}
+                name="supplierId"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>المورد</FormLabel>
+                    <FormControl>
+                      <select 
+                        className="flex h-10 w-full items-center justify-between rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+                        value={field.value || ""}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          field.onChange(val ? Number(val) : null);
+                        }}
+                      >
+                        <option value="">بدون مورد</option>
+                        {suppliers?.map(supplier => (
+                          <option key={supplier.id} value={supplier.id}>
+                            {supplier.name} ({supplier.email})
+                          </option>
+                        ))}
+                      </select>
                     </FormControl>
                     <FormMessage />
                   </FormItem>

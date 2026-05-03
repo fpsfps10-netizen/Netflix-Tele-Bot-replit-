@@ -1,6 +1,6 @@
 import { Telegraf, Markup } from "telegraf";
 import { db } from "@workspace/db";
-import { subscribersTable } from "@workspace/db";
+import { subscribersTable, suppliersTable } from "@workspace/db";
 import { eq, ilike } from "drizzle-orm";
 import { logger } from "./logger.js";
 
@@ -14,14 +14,33 @@ const ADMIN_IDS = (process.env.ADMIN_USER_IDS ?? process.env.ADMIN_USER_ID ?? ""
 
 export const bot = new Telegraf(token);
 
-const tempState: Record<number, { step: string; targetId?: string }> = {};
+const tempState: Record<
+  number,
+  {
+    step: string;
+    targetId?: string;
+    role?: "admin" | "supplier";
+    supplierId?: number;
+    newSub?: { name?: string; email?: string; profileName?: string };
+  }
+> = {};
 
 function isAdmin(id: number) {
   return ADMIN_IDS.includes(String(id));
 }
 
+async function getSupplier(telegramId: number) {
+  const [supplier] = await db
+    .select()
+    .from(suppliersTable)
+    .where(eq(suppliersTable.telegramId, telegramId));
+  return supplier ?? null;
+}
+
+// ─── /start ────────────────────────────────────────────────────────────────
 bot.start(async (ctx) => {
   const userId = ctx.from.id;
+
   const existing = await db
     .select()
     .from(subscribersTable)
@@ -35,16 +54,37 @@ bot.start(async (ctx) => {
       expiryDate: "",
     });
   }
+
+  const supplier = await getSupplier(userId);
+
+  if (isAdmin(userId)) {
+    const keyboard = [
+      ["📋 حالتي", "🏠 طلب كود نيتفليكس"],
+      ["📞 الدعم"],
+      ["⚙️ إدارة المشتركين", "🔍 البحث عن زبون"],
+    ];
+    return ctx.reply("مرحباً بك في Mrnflix (مشرف):", Markup.keyboard(keyboard).resize());
+  }
+
+  if (supplier) {
+    const keyboard = [
+      ["➕ إضافة زبون", "👥 زبائني"],
+      ["📋 حالتي", "📞 الدعم"],
+    ];
+    return ctx.reply(
+      `مرحباً ${supplier.name}! أنت مسجّل كمورد.`,
+      Markup.keyboard(keyboard).resize(),
+    );
+  }
+
   const keyboard = [
     ["📋 حالتي", "🏠 طلب كود نيتفليكس"],
     ["📞 الدعم"],
   ];
-  if (isAdmin(userId)) {
-    keyboard.push(["⚙️ إدارة المشتركين", "🔍 البحث عن زبون"]);
-  }
   ctx.reply("مرحباً بك في Mrnflix:", Markup.keyboard(keyboard).resize());
 });
 
+// ─── Admin: إدارة المشتركين ────────────────────────────────────────────────
 bot.hears("⚙️ إدارة المشتركين", async (ctx) => {
   if (!isAdmin(ctx.from.id)) return;
   delete tempState[ctx.from.id];
@@ -61,10 +101,47 @@ bot.hears("⚙️ إدارة المشتركين", async (ctx) => {
 
 bot.hears("🔍 البحث عن زبون", (ctx) => {
   if (!isAdmin(ctx.from.id)) return;
-  tempState[ctx.from.id] = { step: "searching" };
+  tempState[ctx.from.id] = { step: "searching", role: "admin" };
   ctx.reply("🔎 أرسل اسم الزبون للبحث عنه:");
 });
 
+// ─── Supplier: إضافة زبون ──────────────────────────────────────────────────
+bot.hears("➕ إضافة زبون", async (ctx) => {
+  const supplier = await getSupplier(ctx.from.id);
+  if (!supplier) return;
+  tempState[ctx.from.id] = { step: "sup_name", role: "supplier", supplierId: supplier.id, newSub: {} };
+  ctx.reply("📝 أرسل اسم الزبون الجديد:");
+});
+
+// ─── Supplier: زبائني ──────────────────────────────────────────────────────
+bot.hears("👥 زبائني", async (ctx) => {
+  const supplier = await getSupplier(ctx.from.id);
+  if (!supplier) return;
+  const subs = await db
+    .select()
+    .from(subscribersTable)
+    .where(eq(subscribersTable.supplierId, supplier.id));
+
+  if (subs.length === 0) {
+    return ctx.reply("ℹ️ لا يوجد زبائن مسجّلون لحسابك بعد.");
+  }
+
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+
+  const lines = subs.map((s) => {
+    if (!s.expiryDate) return `• ${s.name} — غير مفعّل`;
+    const exp = new Date(s.expiryDate);
+    exp.setHours(0, 0, 0, 0);
+    const diff = Math.ceil((exp.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
+    const status = diff < 0 ? "❌ منتهي" : diff === 0 ? "⚠️ ينتهي اليوم" : `✅ متبقي ${diff} يوم`;
+    return `• ${s.name} (${s.profileName}) — ${status}`;
+  });
+
+  ctx.reply(`👥 زبائنك (${subs.length}):\n\n${lines.join("\n")}`);
+});
+
+// ─── المشترك: حالتي ────────────────────────────────────────────────────────
 bot.hears("📋 حالتي", async (ctx) => {
   delete tempState[ctx.from.id];
   const [user] = await db
@@ -78,6 +155,7 @@ bot.hears("📋 حالتي", async (ctx) => {
   );
 });
 
+// ─── المشترك: طلب كود نيتفليكس ────────────────────────────────────────────
 bot.hears("🏠 طلب كود نيتفليكس", async (ctx) => {
   delete tempState[ctx.from.id];
   const [user] = await db
@@ -110,15 +188,62 @@ bot.hears("📞 الدعم", (ctx) => {
   ctx.reply("📞 للدعم تواصل مع المشرف.");
 });
 
+// ─── Admin: inline select ──────────────────────────────────────────────────
 bot.action(/select_(.+)/, (ctx) => {
-  tempState[ctx.from.id] = { targetId: ctx.match[1], step: "email" };
+  tempState[ctx.from.id] = { targetId: ctx.match[1], step: "email", role: "admin" };
   ctx.answerCbQuery();
   ctx.reply("📧 أرسل إيميل Instaddr لهذا المشترك:");
 });
 
+// ─── Text handler ──────────────────────────────────────────────────────────
 bot.on("text", async (ctx, next) => {
   const state = tempState[ctx.from.id];
-  if (!state || !isAdmin(ctx.from.id)) return next();
+  if (!state) return next();
+
+  // ── Supplier flow ────────────────────────────────────────────────────────
+  if (state.role === "supplier" && state.supplierId) {
+    if (state.step === "sup_name") {
+      state.newSub = { name: ctx.message.text };
+      state.step = "sup_email";
+      return ctx.reply("📧 أرسل إيميل Instaddr لهذا الزبون:");
+    }
+
+    if (state.step === "sup_email") {
+      state.newSub!.email = ctx.message.text;
+      state.step = "sup_profile";
+      return ctx.reply("👤 أرسل اسم البروفايل (Profile):");
+    }
+
+    if (state.step === "sup_profile") {
+      state.newSub!.profileName = ctx.message.text;
+      state.step = "sup_date";
+      return ctx.reply("📅 أرسل تاريخ الانتهاء (YYYY-MM-DD):");
+    }
+
+    if (state.step === "sup_date") {
+      const { name, email, profileName } = state.newSub!;
+      const expiryDate = ctx.message.text;
+
+      const tempId = Date.now();
+      await db.insert(subscribersTable).values({
+        id: tempId,
+        name: name ?? "",
+        email: email ?? "",
+        profileName: profileName ?? "",
+        expiryDate,
+        supplierId: state.supplierId,
+      });
+
+      delete tempState[ctx.from.id];
+      return ctx.reply(
+        `🎉 تم إضافة الزبون "${name}" بنجاح!\n👤 البروفايل: ${profileName}\n📅 الانتهاء: ${expiryDate}`,
+      );
+    }
+    return next();
+  }
+
+  // ── Admin flow ───────────────────────────────────────────────────────────
+  if (!isAdmin(ctx.from.id)) return next();
 
   if (state.step === "searching") {
     const query = ctx.message.text.toLowerCase();
@@ -167,6 +292,7 @@ bot.on("text", async (ctx, next) => {
   }
 });
 
+// ─── Shared utilities ──────────────────────────────────────────────────────
 export async function sendCodeToUser(
   email: string,
   code: string | null,
@@ -197,12 +323,6 @@ export async function sendCodeToUser(
       await bot.telegram.sendMessage(
         user.id,
         `📺 <b>رابط تأكيد التلفاز!</b>\n\nاضغط على الرابط أدناه لتأكيد دخول التلفاز:\n${tvLink}`,
-        { parse_mode: "HTML" },
-      );
-    } else if (!isTv && code) {
-      await bot.telegram.sendMessage(
-        user.id,
-        `📩 <b>وصلك كود جديد!</b>\n🔢 الكود: <code>${code}</code>`,
         { parse_mode: "HTML" },
       );
     } else if (code) {
@@ -240,7 +360,8 @@ export async function sendAdminDigest() {
   const adminId = ADMIN_IDS[0];
   if (!adminId) return;
   const users = await db.select().from(subscribersTable);
-  const msg = `📊 تقرير الإدارة:\n\n👥 إجمالي المشتركين: ${users.length}\n✅ النظام يعمل بشكل جيد.`;
+  const suppliers = await db.select().from(suppliersTable);
+  const msg = `📊 تقرير الإدارة:\n\n👥 إجمالي المشتركين: ${users.length}\n🏪 الموردون: ${suppliers.length}\n✅ النظام يعمل بشكل جيد.`;
   await bot.telegram.sendMessage(adminId, msg);
 }
 
