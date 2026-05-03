@@ -36,9 +36,7 @@ export function useCreateSupplier() {
       if (!res.ok) throw new Error("Failed to create supplier");
       return res.json();
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["suppliers"] });
-    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["suppliers"] }),
   });
 }
 
@@ -68,8 +66,23 @@ export function useDeleteSupplier() {
       const res = await fetch(`/api/suppliers/${id}`, { method: "DELETE" });
       if (!res.ok) throw new Error("Failed to delete supplier");
     },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["suppliers"] }),
+  });
+}
+
+export function usePromoteToSupplier() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (subscriberId: number) => {
+      const res = await fetch(`/api/suppliers/promote/${subscriberId}`, {
+        method: "POST",
+      });
+      if (!res.ok) throw new Error("Failed to promote to supplier");
+      return res.json();
+    },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["suppliers"] });
+      queryClient.invalidateQueries({ queryKey: ["subscribers"] });
     },
   });
 }

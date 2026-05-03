@@ -5,6 +5,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
 import { useSubscriber, useUpdateSubscriber } from "@/hooks/use-subscribers";
 import { useSuppliers } from "@/hooks/use-suppliers";
+import { useNetflixAccounts } from "@/hooks/use-netflix-accounts";
 import { Button } from "@/components/ui/button";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
@@ -18,6 +19,7 @@ const formSchema = z.object({
   profileName: z.string().min(1, "اسم الملف الشخصي مطلوب"),
   expiryDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "الصيغة يجب أن تكون YYYY-MM-DD"),
   supplierId: z.coerce.number().nullable().optional(),
+  netflixAccountId: z.coerce.number().nullable().optional(),
 });
 
 export default function EditSubscriber() {
@@ -25,6 +27,7 @@ export default function EditSubscriber() {
   const [, setLocation] = useLocation();
   const { data: subscriber, isLoading } = useSubscriber(id || "");
   const { data: suppliers } = useSuppliers();
+  const { data: netflixAccounts } = useNetflixAccounts();
   const updateMutation = useUpdateSubscriber();
   const { toast } = useToast();
 
@@ -35,6 +38,7 @@ export default function EditSubscriber() {
       profileName: "",
       expiryDate: "",
       supplierId: null,
+      netflixAccountId: null,
     },
   });
 
@@ -45,6 +49,7 @@ export default function EditSubscriber() {
         profileName: subscriber.profileName,
         expiryDate: subscriber.expiryDate,
         supplierId: subscriber.supplierId || null,
+        netflixAccountId: subscriber.netflixAccountId || null,
       });
     }
   }, [subscriber, form]);
@@ -56,6 +61,7 @@ export default function EditSubscriber() {
     const data = {
       ...values,
       supplierId: values.supplierId ? values.supplierId : null,
+      netflixAccountId: values.netflixAccountId ? values.netflixAccountId : null,
     };
     
     updateMutation.mutate({ id, data }, {
@@ -151,6 +157,44 @@ export default function EditSubscriber() {
                 )}
               />
               
+              <FormField
+                control={form.control}
+                name="netflixAccountId"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>حساب Netflix</FormLabel>
+                    <FormControl>
+                      <select 
+                        className="flex h-10 w-full items-center justify-between rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+                        value={field.value || ""}
+                        dir="ltr"
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          const accId = val ? Number(val) : null;
+                          field.onChange(accId);
+                          
+                          if (accId && netflixAccounts) {
+                            const acc = netflixAccounts.find(a => a.id === accId);
+                            if (acc) {
+                              form.setValue("supplierId", acc.supplierId);
+                              form.setValue("email", acc.email);
+                            }
+                          }
+                        }}
+                      >
+                        <option value="">بدون حساب</option>
+                        {netflixAccounts?.map(acc => (
+                          <option key={acc.id} value={acc.id}>
+                            {acc.email}
+                          </option>
+                        ))}
+                      </select>
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+
               <FormField
                 control={form.control}
                 name="supplierId"

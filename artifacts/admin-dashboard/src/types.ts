@@ -5,6 +5,20 @@ export interface Subscriber {
   profileName: string;
   expiryDate: string;
   supplierId: number | null;
+  netflixAccountId: number | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface NetflixAccount {
+  id: number;
+  supplierId: number;
+  email: string;
+  password: string;
+  maxProfiles: number;
+  notes: string;
+  subscriberCount?: number;
+  subscribers?: Subscriber[];
   createdAt: string;
   updatedAt: string;
 }
@@ -12,12 +26,11 @@ export interface Subscriber {
 export interface Supplier {
   id: number;
   name: string;
-  email: string;
-  password: string;
-  maxProfiles: number;
   telegramId: number | null;
   notes: string;
   subscriberCount?: number;
+  accountCount?: number;
+  netflixAccounts?: NetflixAccount[];
   subscribers?: Subscriber[];
   createdAt: string;
   updatedAt: string;

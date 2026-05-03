@@ -1,13 +1,10 @@
-import { pgTable, text, serial, integer, bigint, timestamp } from "drizzle-orm/pg-core";
+import { pgTable, text, serial, bigint, timestamp } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 
 export const suppliersTable = pgTable("suppliers", {
   id: serial("id").primaryKey(),
   name: text("name").notNull(),
-  email: text("email").notNull().default(""),
-  password: text("password").notNull().default(""),
-  maxProfiles: integer("max_profiles").notNull().default(5),
   telegramId: bigint("telegram_id", { mode: "number" }),
   notes: text("notes").notNull().default(""),
   createdAt: timestamp("created_at").notNull().defaultNow(),

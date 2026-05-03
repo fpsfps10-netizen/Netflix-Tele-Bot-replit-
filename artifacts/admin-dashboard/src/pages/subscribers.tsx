@@ -1,14 +1,16 @@
 import { useState } from "react";
 import { Link } from "wouter";
 import { useSubscribers, useDeleteSubscriber } from "@/hooks/use-subscribers";
+import { usePromoteToSupplier } from "@/hooks/use-suppliers";
 import { getExpiryStatus } from "@/lib/date-utils";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Search, Edit2, Trash2, ArrowUpDown } from "lucide-react";
+import { Search, Edit2, Trash2, ArrowUpDown, Star } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
+import { useToast } from "@/hooks/use-toast";
 
 type SortField = "name" | "expiryDate" | "profileName";
 type SortOrder = "asc" | "desc";
@@ -16,6 +18,8 @@ type SortOrder = "asc" | "desc";
 export default function Subscribers() {
   const { data: subscribers, isLoading } = useSubscribers();
   const deleteMutation = useDeleteSubscriber();
+  const promoteMutation = usePromoteToSupplier();
+  const { toast } = useToast();
   const [search, setSearch] = useState("");
   const [sortField, setSortField] = useState<SortField>("expiryDate");
   const [sortOrder, setSortOrder] = useState<SortOrder>("asc");
@@ -118,6 +122,37 @@ export default function Subscribers() {
                     </TableCell>
                     <TableCell className="text-left">
                       <div className="flex justify-end gap-2">
+                        <AlertDialog>
+                          <AlertDialogTrigger asChild>
+                            <Button variant="outline" size="icon" title="ترقية إلى مورد" className="h-8 w-8 text-amber-500 border-border hover:bg-amber-500/10 hover:text-amber-500">
+                              <Star className="h-4 w-4" />
+                            </Button>
+                          </AlertDialogTrigger>
+                          <AlertDialogContent dir="rtl">
+                            <AlertDialogHeader>
+                              <AlertDialogTitle>ترقية إلى مورد؟</AlertDialogTitle>
+                              <AlertDialogDescription>
+                                سيتم ترقية المشترك "{sub.name}" إلى مورد. سيتم إنشاء سجل مورد جديد مرتبط بحساب هذا المشترك.
+                              </AlertDialogDescription>
+                            </AlertDialogHeader>
+                            <AlertDialogFooter className="flex-row-reverse sm:space-x-reverse">
+                              <AlertDialogCancel className="ml-2">إلغاء</AlertDialogCancel>
+                              <AlertDialogAction 
+                                onClick={() => {
+                                  promoteMutation.mutate(sub.id, {
+                                    onSuccess: () => {
+                                      toast({ title: "تمت الترقية", description: "تمت ترقية المشترك إلى مورد بنجاح." });
+                                    }
+                                  });
+                                }}
+                                className="bg-amber-500 text-white hover:bg-amber-600"
+                              >
+                                {promoteMutation.isPending ? "جاري الترقية..." : "نعم، قم بالترقية"}
+                              </AlertDialogAction>
+                            </AlertDialogFooter>
+                          </AlertDialogContent>
+                        </AlertDialog>
+                      
                         <Button asChild variant="outline" size="icon" className="h-8 w-8 text-primary border-border hover:bg-primary/10 hover:text-primary">
                           <Link href={`/subscribers/${sub.id}/edit`}>
                             <Edit2 className="h-4 w-4" />

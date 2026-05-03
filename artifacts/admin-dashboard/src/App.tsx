@@ -9,6 +9,8 @@ import Subscribers from "@/pages/subscribers";
 import EditSubscriber from "@/pages/edit-subscriber";
 import Suppliers from "@/pages/suppliers";
 import SupplierForm from "@/pages/supplier-form";
+import SupplierDetail from "@/pages/supplier-detail";
+import NetflixAccountForm from "@/pages/netflix-account-form";
 
 const queryClient = new QueryClient();
 
@@ -21,7 +23,10 @@ function Router() {
         <Route path="/subscribers/:id/edit" component={EditSubscriber} />
         <Route path="/suppliers" component={Suppliers} />
         <Route path="/suppliers/new" component={SupplierForm} />
+        <Route path="/suppliers/:id" component={SupplierDetail} />
         <Route path="/suppliers/:id/edit" component={SupplierForm} />
+        <Route path="/netflix-accounts/new" component={NetflixAccountForm} />
+        <Route path="/netflix-accounts/:id/edit" component={NetflixAccountForm} />
         <Route component={NotFound} />
       </Switch>
     </Layout>
