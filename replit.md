@@ -1,27 +1,55 @@
-# Workspace
+# Mrnflix — Netflix Subscription Management Bot + Admin Dashboard
 
 ## Overview
+A Telegram bot + web admin dashboard for managing Netflix shared-account subscribers. Built for Arabic-speaking operators (Algeria/MENA region).
 
-pnpm workspace monorepo using TypeScript. Each package manages its own dependencies.
+## Architecture
 
-## Stack
+### Artifacts
+- **`artifacts/api-server`** — Express.js API server (port from env `PORT`, base path `/api`)
+- **`artifacts/admin-dashboard`** — React + Vite admin dashboard (base path `/`)
 
-- **Monorepo tool**: pnpm workspaces
-- **Node.js version**: 24
-- **Package manager**: pnpm
-- **TypeScript version**: 5.9
-- **API framework**: Express 5
-- **Database**: PostgreSQL + Drizzle ORM
-- **Validation**: Zod (`zod/v4`), `drizzle-zod`
-- **API codegen**: Orval (from OpenAPI spec)
-- **Build**: esbuild (CJS bundle)
+### Shared Libraries
+- **`lib/db`** — Drizzle ORM + PostgreSQL schema
+- **`lib/api-spec`** — OpenAPI spec (health only for now)
+- **`lib/api-client-react`** — Generated React Query hooks
+- **`lib/api-zod`** — Generated Zod schemas
 
-## Key Commands
+## Database Schema
+- **`subscribers`** table: `id` (Telegram user ID, bigint PK), `name`, `email`, `profileName`, `expiryDate`, `createdAt`, `updatedAt`
 
-- `pnpm run typecheck` — full typecheck across all packages
-- `pnpm run build` — typecheck + build all packages
-- `pnpm --filter @workspace/api-spec run codegen` — regenerate API hooks and Zod schemas from OpenAPI spec
-- `pnpm --filter @workspace/db run push` — push DB schema changes (dev only)
-- `pnpm --filter @workspace/api-server run dev` — run API server locally
+## API Endpoints
+- `GET    /api/healthz` — Health check
+- `POST   /api/bot/webhook` — Telegram bot webhook + Instaddr email-to-code forwarding
+- `GET    /api/subscribers` — List all subscribers
+- `GET    /api/subscribers/:id` — Get one subscriber
+- `PATCH  /api/subscribers/:id` — Update subscriber (email, profileName, expiryDate)
+- `DELETE /api/subscribers/:id` — Delete subscriber
+- `POST   /api/subscribers/check-expiry` — Trigger expiry notifications manually
+- `POST   /api/subscribers/admin-digest` — Trigger admin digest manually
 
-See the `pnpm-workspace` skill for workspace structure, TypeScript setup, and package details.
+## Bot Features
+- Users register on `/start` (saved to DB)
+- Users check their subscription status via `📋 حالتي`
+- Netflix verification codes forwarded automatically from Instaddr email webhook
+- Admins can manage subscribers, search by name, assign email/profile/expiry via Telegram inline keyboards
+- Daily cron: expiry notifications at 10:00 AM (3 days and 1 day warnings)
+- Daily cron: admin digest at 10:30 AM
+
+## Admin Dashboard Features
+- Arabic RTL UI with dark navy + Netflix red theme
+- Dashboard: total subscribers, expiring today/this week/this month
+- Subscribers table: searchable, sortable, with expiry highlighting
+- Edit subscriber form (email, profileName, expiryDate)
+- Delete with confirmation
+
+## Environment Variables / Secrets
+- `TELEGRAM_BOT_TOKEN` — Telegram bot token from @BotFather
+- `ADMIN_USER_IDS` — Comma-separated Telegram user IDs of admins
+- `DATABASE_URL` — PostgreSQL connection string (auto-managed by Replit)
+- `SESSION_SECRET` — Session secret
+
+## Tech Stack
+- **Backend:** Node.js, Express 5, Telegraf 4, Drizzle ORM, node-cron, Pino
+- **Frontend:** React 19, Vite, Tailwind CSS, TanStack Query, Wouter, Radix UI
+- **Database:** PostgreSQL (Replit managed)
