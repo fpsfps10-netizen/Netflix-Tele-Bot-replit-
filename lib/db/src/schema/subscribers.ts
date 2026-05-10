@@ -6,8 +6,9 @@ import { netflixAccountsTable } from "./netflix-accounts";
 
 export const subscribersTable = pgTable("subscribers", {
   id: bigint("id", { mode: "number" }).primaryKey(), // Telegram user ID
+  code: varchar("code", { length: 10 }).unique(),    // Unique short code e.g. MRN-4F2K
   name: text("name").notNull().default(""),
-  email: text("email").notNull().default(""), // Netflix email (cached from netflixAccount or manual)
+  email: text("email").notNull().default(""),
   profileName: text("profile_name").notNull().default(""),
   expiryDate: varchar("expiry_date", { length: 20 }).notNull().default(""),
   supplierId: integer("supplier_id").references(() => suppliersTable.id, { onDelete: "set null" }),

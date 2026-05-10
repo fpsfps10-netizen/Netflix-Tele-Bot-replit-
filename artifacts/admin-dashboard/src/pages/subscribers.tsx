@@ -40,17 +40,28 @@ function SubscriberRow({
   const { label, color, bg } = expiryInfo(sub.expiryDate);
   return (
     <div className={`flex items-center justify-between px-4 py-3 border-b border-border last:border-0 ${bg}`}>
-      <div className="flex items-center gap-4 min-w-0 flex-1">
+      <div className="flex items-center gap-3 min-w-0 flex-1 flex-wrap">
+        {/* Unique code badge — primary identifier */}
+        {sub.code && (
+          <span
+            className="font-mono text-xs font-bold bg-primary/15 text-primary border border-primary/30 rounded px-2 py-0.5 shrink-0 select-all"
+            title="الرمز التعريفي"
+          >
+            {sub.code}
+          </span>
+        )}
         <span className="font-medium text-foreground truncate">{sub.name}</span>
         {sub.profileName && (
-          <Badge variant="outline" className="bg-muted text-foreground border-border shrink-0">
+          <Badge variant="outline" className="bg-muted text-foreground border-border shrink-0 text-xs">
             {sub.profileName}
           </Badge>
         )}
-        <span className="text-muted-foreground text-sm shrink-0" dir="ltr">{sub.expiryDate}</span>
-        <span className={`text-sm shrink-0 ${color}`}>{label}</span>
+        {sub.expiryDate && (
+          <span className="text-muted-foreground text-xs shrink-0" dir="ltr">{sub.expiryDate}</span>
+        )}
+        <span className={`text-xs shrink-0 ${color}`}>{label}</span>
       </div>
-      <div className="flex items-center gap-1 shrink-0 mr-4">
+      <div className="flex items-center gap-1 shrink-0 mr-3">
         <AlertDialog>
           <AlertDialogTrigger asChild>
             <Button variant="ghost" size="icon" className="h-8 w-8 text-amber-500 hover:bg-amber-500/10" title="ترقية إلى مورد">
@@ -61,7 +72,7 @@ function SubscriberRow({
             <AlertDialogHeader>
               <AlertDialogTitle>ترقية إلى مورد؟</AlertDialogTitle>
               <AlertDialogDescription>
-                سيتم ترقية "{sub.name}" إلى مورد وإنشاء سجل مورد مرتبط بحساب تيليغرامه.
+                سيتم ترقية "{sub.name}" ({sub.code}) إلى مورد وإنشاء سجل مورد مرتبط بحساب تيليغرامه.
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter className="flex-row-reverse sm:space-x-reverse">
@@ -87,7 +98,7 @@ function SubscriberRow({
             <AlertDialogHeader>
               <AlertDialogTitle>حذف المشترك؟</AlertDialogTitle>
               <AlertDialogDescription>
-                سيتم حذف "{sub.name}" نهائياً. لا يمكن التراجع عن هذا الإجراء.
+                سيتم حذف "{sub.name}" ({sub.code}) نهائياً. لا يمكن التراجع عن هذا الإجراء.
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter className="flex-row-reverse sm:space-x-reverse">
@@ -128,7 +139,6 @@ function AccountGroup({
 
   return (
     <div className="rounded-lg border border-border bg-card overflow-hidden">
-      {/* Email header — edit & delete are for the account itself if linked */}
       <button
         type="button"
         className="w-full flex items-center justify-between px-4 py-3 hover:bg-muted/50 transition-colors"
@@ -146,7 +156,9 @@ function AccountGroup({
             <Badge variant="destructive" className="text-xs">{expiredCount} منتهي</Badge>
           )}
         </div>
-        {open ? <ChevronUp className="h-4 w-4 text-muted-foreground" /> : <ChevronDown className="h-4 w-4 text-muted-foreground" />}
+        {open
+          ? <ChevronUp className="h-4 w-4 text-muted-foreground" />
+          : <ChevronDown className="h-4 w-4 text-muted-foreground" />}
       </button>
 
       {open && (
@@ -174,13 +186,17 @@ export default function Subscribers() {
   const { toast } = useToast();
   const [search, setSearch] = useState("");
 
-  const filtered = subscribers?.filter((s) =>
-    s.name.toLowerCase().includes(search.toLowerCase()) ||
-    (s.netflixEmail ?? s.email ?? "").toLowerCase().includes(search.toLowerCase()) ||
-    s.profileName.toLowerCase().includes(search.toLowerCase()),
-  ) ?? [];
+  const filtered = subscribers?.filter((s) => {
+    const q = search.toLowerCase();
+    return (
+      s.name.toLowerCase().includes(q) ||
+      (s.code ?? "").toLowerCase().includes(q) ||
+      (s.netflixEmail ?? s.email ?? "").toLowerCase().includes(q) ||
+      s.profileName.toLowerCase().includes(q)
+    );
+  }) ?? [];
 
-  // Group by Netflix email (netflixEmail takes priority over email)
+  // Group by Netflix email
   const groups = new Map<string | null, Subscriber[]>();
   for (const sub of filtered) {
     const key = sub.netflixEmail ?? null;
@@ -188,7 +204,6 @@ export default function Subscribers() {
     groups.get(key)!.push(sub);
   }
 
-  // Sort: linked accounts first (non-null keys), then unlinked
   const sortedGroups = [...groups.entries()].sort(([a], [b]) => {
     if (a === null && b !== null) return 1;
     if (a !== null && b === null) return -1;
@@ -213,15 +228,13 @@ export default function Subscribers() {
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <h2 className="text-2xl font-bold tracking-tight">إدارة المشتركين</h2>
-        <span className="text-sm text-muted-foreground">
-          {subscribers?.length ?? 0} مشترك
-        </span>
+        <span className="text-sm text-muted-foreground">{subscribers?.length ?? 0} مشترك</span>
       </div>
 
       <div className="relative max-w-md">
         <Search className="absolute right-3 top-2.5 h-4 w-4 text-muted-foreground" />
         <Input
-          placeholder="البحث بالاسم، الإيميل، أو الملف الشخصي..."
+          placeholder="ابحث بالرمز (MRN-XXXX)، الاسم، أو الإيميل..."
           className="pr-9"
           value={search}
           onChange={(e) => setSearch(e.target.value)}

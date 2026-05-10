@@ -1,5 +1,6 @@
 export interface Subscriber {
   id: number;
+  code: string | null;
   name: string;
   email: string;
   profileName: string;

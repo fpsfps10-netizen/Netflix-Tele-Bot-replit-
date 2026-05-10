@@ -9,6 +9,7 @@ router.get("/subscribers", async (req, res) => {
   const users = await db
     .select({
       id: subscribersTable.id,
+      code: subscribersTable.code,
       name: subscribersTable.name,
       email: subscribersTable.email,
       profileName: subscribersTable.profileName,
@@ -30,6 +31,7 @@ router.get("/subscribers/:id", async (req, res) => {
   const [user] = await db
     .select({
       id: subscribersTable.id,
+      code: subscribersTable.code,
       name: subscribersTable.name,
       email: subscribersTable.email,
       profileName: subscribersTable.profileName,

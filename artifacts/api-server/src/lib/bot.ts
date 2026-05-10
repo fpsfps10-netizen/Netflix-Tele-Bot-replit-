@@ -1,8 +1,24 @@
 import { Telegraf, Markup } from "telegraf";
 import { db } from "@workspace/db";
 import { subscribersTable, suppliersTable, netflixAccountsTable } from "@workspace/db";
-import { eq, ilike, and } from "drizzle-orm";
+import { eq, ilike } from "drizzle-orm";
 import { logger } from "./logger.js";
+
+/** Generate a unique subscriber code like MRN-4F2K */
+async function generateUniqueCode(): Promise<string> {
+  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // no I/O/0/1 to avoid confusion
+  for (let attempt = 0; attempt < 20; attempt++) {
+    let suffix = "";
+    for (let i = 0; i < 4; i++) suffix += chars[Math.floor(Math.random() * chars.length)];
+    const code = `MRN-${suffix}`;
+    const [existing] = await db.select({ id: subscribersTable.id })
+      .from(subscribersTable)
+      .where(eq(subscribersTable.code, code));
+    if (!existing) return code;
+  }
+  // Fallback: use timestamp suffix
+  return `MRN-${Date.now().toString(36).slice(-4).toUpperCase()}`;
+}
 
 const token = process.env.TELEGRAM_BOT_TOKEN;
 if (!token) throw new Error("TELEGRAM_BOT_TOKEN is required");
@@ -48,15 +64,24 @@ async function getSupplier(telegramId: number) {
 bot.start(async (ctx) => {
   const userId = ctx.from.id;
 
-  const existing = await db
+  const [existing] = await db
     .select()
     .from(subscribersTable)
     .where(eq(subscribersTable.id, userId));
-  if (existing.length === 0) {
+
+  if (!existing) {
+    const code = await generateUniqueCode();
     await db.insert(subscribersTable).values({
       id: userId,
+      code,
       name: ctx.from.first_name ?? "",
     });
+  } else if (!existing.code) {
+    // Assign code to existing subscribers who joined before this feature
+    const code = await generateUniqueCode();
+    await db.update(subscribersTable)
+      .set({ code, updatedAt: new Date() })
+      .where(eq(subscribersTable.id, userId));
   }
 
   const supplier = await getSupplier(userId);
