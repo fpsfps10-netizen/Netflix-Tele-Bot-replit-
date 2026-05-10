@@ -1,7 +1,7 @@
 import { Telegraf, Markup } from "telegraf";
 import { db } from "@workspace/db";
 import { subscribersTable, suppliersTable, netflixAccountsTable } from "@workspace/db";
-import { eq, ilike } from "drizzle-orm";
+import { eq, ilike, or, count } from "drizzle-orm";
 import { logger } from "./logger.js";
 
 /** Generate a unique subscriber code like MRN-4F2K */
@@ -11,12 +11,12 @@ async function generateUniqueCode(): Promise<string> {
     let suffix = "";
     for (let i = 0; i < 4; i++) suffix += chars[Math.floor(Math.random() * chars.length)];
     const code = `MRN-${suffix}`;
-    const [existing] = await db.select({ id: subscribersTable.id })
+    const [existing] = await db
+      .select({ id: subscribersTable.id })
       .from(subscribersTable)
       .where(eq(subscribersTable.code, code));
     if (!existing) return code;
   }
-  // Fallback: use timestamp suffix
   return `MRN-${Date.now().toString(36).slice(-4).toUpperCase()}`;
 }
 
@@ -44,7 +44,6 @@ const tempState: Record<
     targetId?: number;
     selectedAccountId?: number;
     newSub?: { name?: string; profileName?: string };
-    accountPage?: number;
   }
 > = {};
 
@@ -77,18 +76,24 @@ bot.start(async (ctx) => {
       name: ctx.from.first_name ?? "",
     });
   } else if (!existing.code) {
-    // Assign code to existing subscribers who joined before this feature
     const code = await generateUniqueCode();
-    await db.update(subscribersTable)
+    await db
+      .update(subscribersTable)
       .set({ code, updatedAt: new Date() })
       .where(eq(subscribersTable.id, userId));
   }
 
+  // Re-fetch to get code for welcome message
+  const [user] = await db
+    .select()
+    .from(subscribersTable)
+    .where(eq(subscribersTable.id, userId));
+
   const supplier = await getSupplier(userId);
 
   if (isAdmin(userId)) {
-    return ctx.reply(
-      "مرحباً بك في Mrnflix (مشرف):",
+    return ctx.replyWithHTML(
+      `مرحباً بك في Mrnflix <b>(مشرف)</b>\nرمزك: <code>${user?.code ?? "—"}</code>`,
       Markup.keyboard([
         ["📋 حالتي", "🏠 طلب كود نيتفليكس"],
         ["📞 الدعم"],
@@ -98,8 +103,8 @@ bot.start(async (ctx) => {
   }
 
   if (supplier) {
-    return ctx.reply(
-      `مرحباً ${supplier.name}! أنت مورد في Mrnflix.`,
+    return ctx.replyWithHTML(
+      `مرحباً <b>${supplier.name}</b>! أنت مورد في Mrnflix.\nرمزك: <code>${user?.code ?? "—"}</code>`,
       Markup.keyboard([
         ["➕ إضافة زبون", "👥 زبائني"],
         ["💿 حساباتي (Netflix)", "📞 الدعم"],
@@ -107,8 +112,8 @@ bot.start(async (ctx) => {
     );
   }
 
-  ctx.reply(
-    "مرحباً بك في Mrnflix:",
+  ctx.replyWithHTML(
+    `مرحباً بك في <b>Mrnflix</b> 👋\nرمزك التعريفي: <code>${user?.code ?? "—"}</code>\n\nاحتفظ بهذا الرمز — يساعد المشرف في تحديد حسابك بسرعة.`,
     Markup.keyboard([
       ["📋 حالتي", "🏠 طلب كود نيتفليكس"],
       ["📞 الدعم"],
@@ -116,7 +121,7 @@ bot.start(async (ctx) => {
   );
 });
 
-// ─── Supplier: حساباتي ─────────────────────────────────────────────────────
+// ─── Supplier: حساباتي (Netflix) ───────────────────────────────────────────
 bot.hears("💿 حساباتي (Netflix)", async (ctx) => {
   const supplier = await getSupplier(ctx.from.id);
   if (!supplier) return;
@@ -128,22 +133,28 @@ bot.hears("💿 حساباتي (Netflix)", async (ctx) => {
 
   if (accounts.length === 0) {
     return ctx.reply(
-      "ℹ️ لا يوجد حسابات Netflix مضافة لحسابك بعد.\nيمكنك إضافتها من لوحة التحكم أو تواصل مع المشرف.",
+      "ℹ️ لا يوجد حسابات Netflix مضافة لحسابك بعد.\nتواصل مع المشرف لإضافة حساباتك.",
     );
   }
 
-  // Show each account with subscriber count
-  const lines = await Promise.all(
-    accounts.map(async (acc) => {
-      const [{ subscriberCount }] = await db
-        .select({ subscriberCount: db.$count(subscribersTable, eq(subscribersTable.netflixAccountId, acc.id)) })
-        .from(netflixAccountsTable)
-        .where(eq(netflixAccountsTable.id, acc.id));
-      return `• ${acc.email} — ${subscriberCount ?? 0}/${acc.maxProfiles} مشترك`;
-    }),
+  // FIX: use proper count() from drizzle-orm instead of db.$count()
+  const countRows = await db
+    .select({
+      netflixAccountId: subscribersTable.netflixAccountId,
+      total: count(subscribersTable.id),
+    })
+    .from(subscribersTable)
+    .where(eq(subscribersTable.supplierId, supplier.id))
+    .groupBy(subscribersTable.netflixAccountId);
+
+  const countMap = new Map(countRows.map((r) => [r.netflixAccountId, r.total]));
+
+  const lines = accounts.map(
+    (acc) =>
+      `• ${acc.email}\n  المشتركون: ${countMap.get(acc.id) ?? 0}/${acc.maxProfiles}`,
   );
 
-  ctx.reply(`💿 حساباتك على Netflix (${accounts.length}):\n\n${lines.join("\n")}`);
+  ctx.reply(`💿 حساباتك على Netflix (${accounts.length}):\n\n${lines.join("\n\n")}`);
 });
 
 // ─── Supplier: إضافة زبون ──────────────────────────────────────────────────
@@ -179,6 +190,7 @@ bot.hears("👥 زبائني", async (ctx) => {
   const subs = await db
     .select({
       id: subscribersTable.id,
+      code: subscribersTable.code,
       name: subscribersTable.name,
       profileName: subscribersTable.profileName,
       expiryDate: subscribersTable.expiryDate,
@@ -191,7 +203,6 @@ bot.hears("👥 زبائني", async (ctx) => {
     return ctx.reply("ℹ️ لا يوجد زبائن مسجّلون لحسابك بعد.");
   }
 
-  // Get account emails for reference
   const accounts = await db
     .select()
     .from(netflixAccountsTable)
@@ -202,16 +213,14 @@ bot.hears("👥 زبائني", async (ctx) => {
   today.setHours(0, 0, 0, 0);
 
   const lines = subs.map((s) => {
-    const accountEmail = s.netflixAccountId
-      ? accountMap.get(s.netflixAccountId) ?? "—"
-      : "—";
-    if (!s.expiryDate) return `• ${s.name} (${accountEmail}) — غير مفعّل`;
+    const accountEmail = s.netflixAccountId ? accountMap.get(s.netflixAccountId) ?? "—" : "—";
+    const codePart = s.code ? `[${s.code}] ` : "";
+    if (!s.expiryDate) return `• ${codePart}${s.name} — غير مفعّل`;
     const exp = new Date(s.expiryDate);
     exp.setHours(0, 0, 0, 0);
-    const diff = Math.ceil((exp.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
-    const status =
-      diff < 0 ? "❌ منتهي" : diff === 0 ? "⚠️ ينتهي اليوم" : `✅ ${diff} يوم`;
-    return `• ${s.name} | ${s.profileName} | ${accountEmail}\n  → ${status}`;
+    const diff = Math.ceil((exp.getTime() - today.getTime()) / 86400000);
+    const status = diff < 0 ? "❌ منتهي" : diff === 0 ? "⚠️ ينتهي اليوم" : `✅ ${diff} يوم`;
+    return `• ${codePart}${s.name} | ${s.profileName}\n  ${accountEmail} — ${status}`;
   });
 
   ctx.reply(`👥 زبائنك (${subs.length}):\n\n${lines.join("\n\n")}`);
@@ -227,7 +236,10 @@ bot.hears("⚙️ إدارة المشتركين", async (ctx) => {
     .limit(15)
     .orderBy(subscribersTable.createdAt);
   const list = users.map((u) => [
-    Markup.button.callback(u.name || String(u.id), `select_${u.id}`),
+    Markup.button.callback(
+      `${u.code ? `[${u.code}] ` : ""}${u.name || String(u.id)}`,
+      `select_${u.id}`,
+    ),
   ]);
   ctx.reply("⚙️ قائمة آخر المشتركين:", Markup.inlineKeyboard(list));
 });
@@ -235,7 +247,7 @@ bot.hears("⚙️ إدارة المشتركين", async (ctx) => {
 bot.hears("🔍 البحث عن زبون", (ctx) => {
   if (!isAdmin(ctx.from.id)) return;
   tempState[ctx.from.id] = { step: "searching", role: "admin" };
-  ctx.reply("🔎 أرسل اسم الزبون للبحث عنه:");
+  ctx.reply("🔎 أرسل اسم الزبون أو رمزه (مثال: MRN-XXXX) للبحث:");
 });
 
 // ─── المشترك: حالتي ────────────────────────────────────────────────────────
@@ -245,10 +257,30 @@ bot.hears("📋 حالتي", async (ctx) => {
     .select()
     .from(subscribersTable)
     .where(eq(subscribersTable.id, ctx.from.id));
-  if (!user || !user.expiryDate)
-    return ctx.reply("ℹ️ لا يوجد اشتراك مسجل.");
+
+  if (!user) return ctx.reply("ℹ️ لم يتم العثور على حسابك. جرّب /start أولاً.");
+
+  if (!user.expiryDate) {
+    return ctx.replyWithHTML(
+      `👤 الاسم: ${user.name}\n🔖 رمزك: <code>${user.code ?? "—"}</code>\n\n⏳ لم يتم تفعيل اشتراكك بعد.\nتواصل مع المشرف للتفعيل.`,
+    );
+  }
+
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const expiry = new Date(user.expiryDate); expiry.setHours(0, 0, 0, 0);
+  const diff = Math.ceil((expiry.getTime() - today.getTime()) / 86400000);
+  const statusLine =
+    diff < 0
+      ? "❌ <b>منتهي</b>"
+      : diff === 0
+      ? "⚠️ <b>ينتهي اليوم</b>"
+      : `✅ متبقي <b>${diff} يوم</b>`;
+
   ctx.replyWithHTML(
-    `👤 البروفايل: ${user.profileName}\n📅 الانتهاء: <code>${user.expiryDate}</code>`,
+    `👤 الاسم: ${user.name}\n🔖 رمزك: <code>${user.code ?? "—"}</code>\n` +
+    `👤 البروفايل: <b>${user.profileName}</b>\n` +
+    `📅 الانتهاء: <code>${user.expiryDate}</code>\n` +
+    `الحالة: ${statusLine}`,
   );
 });
 
@@ -261,13 +293,11 @@ bot.hears("🏠 طلب كود نيتفليكس", async (ctx) => {
     .where(eq(subscribersTable.id, ctx.from.id));
 
   if (!user || !user.expiryDate) {
-    return ctx.reply("ℹ️ لا يوجد اشتراك مسجل. تواصل مع المشرف للتفعيل.");
+    return ctx.reply("ℹ️ لا يوجد اشتراك مفعّل. تواصل مع المشرف للتفعيل.");
   }
 
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const expiry = new Date(user.expiryDate);
-  expiry.setHours(0, 0, 0, 0);
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const expiry = new Date(user.expiryDate); expiry.setHours(0, 0, 0, 0);
 
   if (expiry < today) {
     return ctx.reply(
@@ -277,16 +307,25 @@ bot.hears("🏠 طلب كود نيتفليكس", async (ctx) => {
       ]),
     );
   }
-  ctx.reply("✅ اشتراكك نشط. سيصلك كود نيتفليكس تلقائياً عند الطلب.");
+  ctx.reply("✅ اشتراكك نشط. سيصلك كود Netflix تلقائياً عند الطلب من حسابك.");
 });
 
-bot.hears("📞 الدعم", (ctx) => ctx.reply("📞 للدعم تواصل مع المشرف."));
+bot.hears("📞 الدعم", (ctx) => ctx.reply("📞 للدعم تواصل مع المشرف عبر: @mrnflix_support"));
 
 // ─── Admin: inline select ──────────────────────────────────────────────────
-bot.action(/select_(.+)/, (ctx) => {
-  tempState[ctx.from.id] = { targetId: Number(ctx.match[1]), step: "email", role: "admin" };
+bot.action(/select_(.+)/, async (ctx) => {
+  const targetId = Number(ctx.match[1]);
+  tempState[ctx.from.id] = { targetId, step: "email", role: "admin" };
   ctx.answerCbQuery();
-  ctx.reply("📧 أرسل إيميل Netflix لهذا المشترك:");
+
+  const [target] = await db
+    .select()
+    .from(subscribersTable)
+    .where(eq(subscribersTable.id, targetId));
+
+  ctx.replyWithHTML(
+    `تعديل بيانات: <b>${target?.name ?? targetId}</b> [${target?.code ?? "—"}]\n\n📧 أرسل إيميل Netflix للمشترك:`,
+  );
 });
 
 // ─── Supplier: account selection callback ──────────────────────────────────
@@ -320,7 +359,7 @@ bot.on("text", async (ctx, next) => {
       return ctx.reply(
         "💿 اختر حساب Netflix لهذا الزبون:",
         Markup.inlineKeyboard(
-          accounts.map((a) => [Markup.button.callback(`${a.email}`, `acc_${a.id}`)]),
+          accounts.map((a) => [Markup.button.callback(a.email, `acc_${a.id}`)]),
         ),
       );
     }
@@ -335,15 +374,18 @@ bot.on("text", async (ctx, next) => {
       const { name, profileName } = state.newSub!;
       const expiryDate = ctx.message.text;
 
-      // Derive email from the selected Netflix account
       const [account] = await db
         .select()
         .from(netflixAccountsTable)
         .where(eq(netflixAccountsTable.id, state.selectedAccountId!));
 
+      // FIX: generate unique code for new subscriber added by supplier
+      const code = await generateUniqueCode();
       const tempId = Date.now();
+
       await db.insert(subscribersTable).values({
         id: tempId,
+        code,
         name: name ?? "",
         email: account?.email ?? "",
         profileName: profileName ?? "",
@@ -353,9 +395,11 @@ bot.on("text", async (ctx, next) => {
       });
 
       delete tempState[ctx.from.id];
-      return ctx.reply(
-        `🎉 تم إضافة الزبون "${name}" بنجاح!\n` +
-          `💿 الحساب: ${account?.email ?? "—"}\n` +
+      return ctx.replyWithHTML(
+        `🎉 تم إضافة الزبون بنجاح!\n\n` +
+          `👤 الاسم: <b>${name}</b>\n` +
+          `🔖 الرمز: <code>${code}</code>\n` +
+          `💿 الحساب: <code>${account?.email ?? "—"}</code>\n` +
           `👤 البروفايل: ${profileName}\n` +
           `📅 الانتهاء: ${expiryDate}`,
       );
@@ -367,17 +411,28 @@ bot.on("text", async (ctx, next) => {
   if (!isAdmin(ctx.from.id)) return next();
 
   if (state.step === "searching") {
-    const query = ctx.message.text;
+    const query = ctx.message.text.trim();
+    // FIX: search by name OR by code
     const results = await db
       .select()
       .from(subscribersTable)
-      .where(ilike(subscribersTable.name, `%${query}%`));
+      .where(
+        or(
+          ilike(subscribersTable.name, `%${query}%`),
+          ilike(subscribersTable.code, `%${query}%`),
+        ),
+      );
     delete tempState[ctx.from.id];
     if (results.length === 0) return ctx.reply("❌ لم يتم العثور على زبون.");
     return ctx.reply(
       "نتائج البحث:",
       Markup.inlineKeyboard(
-        results.map((u) => [Markup.button.callback(u.name, `select_${u.id}`)]),
+        results.map((u) => [
+          Markup.button.callback(
+            `${u.code ? `[${u.code}] ` : ""}${u.name || String(u.id)}`,
+            `select_${u.id}`,
+          ),
+        ]),
       ),
     );
   }
@@ -424,13 +479,17 @@ export async function sendCodeToUser(
   today.setHours(0, 0, 0, 0);
 
   for (const user of users) {
-    if (user.expiryDate) {
-      const expiry = new Date(user.expiryDate);
-      expiry.setHours(0, 0, 0, 0);
-      if (expiry < today) {
-        logger.info({ userId: user.id }, "Skipping expired subscriber");
-        continue;
-      }
+    // FIX: skip subscribers with no expiry date (not yet activated)
+    if (!user.expiryDate) {
+      logger.info({ userId: user.id }, "Skipping unactivated subscriber");
+      continue;
+    }
+
+    const expiry = new Date(user.expiryDate);
+    expiry.setHours(0, 0, 0, 0);
+    if (expiry < today) {
+      logger.info({ userId: user.id }, "Skipping expired subscriber");
+      continue;
     }
 
     const isTv = /tv/i.test(user.name);
@@ -451,22 +510,34 @@ export async function sendCodeToUser(
 }
 
 export async function checkExpiryAndNotify() {
-  const users = await db.select().from(subscribersTable);
-  const today = new Date();
-  for (const user of users) {
-    if (!user.expiryDate) continue;
-    const expiry = new Date(user.expiryDate);
-    const diff = Math.ceil(
-      (expiry.getTime() - today.getTime()) / (1000 * 60 * 60 * 24),
+  const users = await db
+    .select()
+    .from(subscribersTable)
+    .where(
+      // only check subscribers with expiry dates
+      ilike(subscribersTable.expiryDate, "____-__-__"),
     );
+
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+
+  for (const user of users) {
+    const expiry = new Date(user.expiryDate);
+    expiry.setHours(0, 0, 0, 0);
+    const diff = Math.ceil((expiry.getTime() - today.getTime()) / 86400000);
+
     if (diff === 3 || diff === 1) {
-      await bot.telegram.sendMessage(
-        user.id,
-        `⚠️ تنبيه: اشتراكك ينتهي خلال ${diff} يوم.`,
-        Markup.inlineKeyboard([
-          [Markup.button.url("🟢 تجديد الآن", "https://wa.me/213555862000")],
-        ]),
-      );
+      try {
+        await bot.telegram.sendMessage(
+          user.id,
+          `⚠️ تنبيه: اشتراكك ينتهي خلال ${diff === 1 ? "يوم واحد" : "3 أيام"}.`,
+          Markup.inlineKeyboard([
+            [Markup.button.url("🟢 تجديد الآن", "https://wa.me/213555862000")],
+          ]),
+        );
+      } catch (err) {
+        logger.warn({ userId: user.id, err }, "Failed to send expiry notification");
+      }
     }
   }
 }
@@ -474,11 +545,37 @@ export async function checkExpiryAndNotify() {
 export async function sendAdminDigest() {
   const adminId = ADMIN_IDS[0];
   if (!adminId) return;
-  const users = await db.select().from(subscribersTable);
-  const suppliers = await db.select().from(suppliersTable);
+
+  const [subResult] = await db
+    .select({ total: count() })
+    .from(subscribersTable);
+  const [supResult] = await db
+    .select({ total: count() })
+    .from(suppliersTable);
+
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const allSubs = await db.select().from(subscribersTable);
+  const expiredCount = allSubs.filter((s) => {
+    if (!s.expiryDate) return false;
+    const exp = new Date(s.expiryDate); exp.setHours(0, 0, 0, 0);
+    return exp < today;
+  }).length;
+  const expiringCount = allSubs.filter((s) => {
+    if (!s.expiryDate) return false;
+    const exp = new Date(s.expiryDate); exp.setHours(0, 0, 0, 0);
+    const diff = Math.ceil((exp.getTime() - today.getTime()) / 86400000);
+    return diff >= 0 && diff <= 3;
+  }).length;
+
   await bot.telegram.sendMessage(
     adminId,
-    `📊 تقرير:\n👥 المشتركون: ${users.length}\n🏪 الموردون: ${suppliers.length}`,
+    `📊 <b>التقرير اليومي — Mrnflix</b>\n\n` +
+      `👥 إجمالي المشتركين: <b>${subResult.total}</b>\n` +
+      `❌ منتهو الاشتراك: <b>${expiredCount}</b>\n` +
+      `⚠️ ينتهون خلال 3 أيام: <b>${expiringCount}</b>\n` +
+      `🏪 الموردون: <b>${supResult.total}</b>`,
+    { parse_mode: "HTML" },
   );
 }
 
