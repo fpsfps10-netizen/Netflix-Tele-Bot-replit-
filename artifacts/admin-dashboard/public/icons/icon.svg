@@ -1,0 +1,5 @@
+<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'>
+  <rect width='512' height='512' rx='80' fill='#0a0f1e'/>
+  <text x='256' y='340' font-family='Arial Black,Arial' font-weight='900' font-size='320' fill='#e50914' text-anchor='middle'>M</text>
+  <rect x='0' y='460' width='512' height='52' rx='0' fill='#e50914' opacity='0.15'/>
+</svg>

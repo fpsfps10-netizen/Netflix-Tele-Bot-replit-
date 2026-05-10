@@ -82,7 +82,7 @@ export default function Dashboard() {
                       <p className="text-sm text-muted-foreground">{sub.profileName}</p>
                     </div>
                     <div className={`text-sm font-bold ${color}`}>
-                      {daysRemaining < 0 ? "منتهي" : `متبقي ${daysRemaining} يوم`}
+                      {daysRemaining === null ? "غير مفعّل" : daysRemaining < 0 ? "منتهي" : `متبقي ${daysRemaining} يوم`}
                     </div>
                   </div>
                 );
