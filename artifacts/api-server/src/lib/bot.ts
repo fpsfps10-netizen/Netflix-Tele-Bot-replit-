@@ -662,18 +662,23 @@ export async function sendCodeToUser(
     }
 
     try {
-      const isTv = /tv/i.test(user.name);
-      if (isTv && tvLink) {
-        await bot.telegram.sendMessage(
-          user.id,
-          `📺 <b>رابط تأكيد التلفاز!</b>\n\n${tvLink}`,
-          { parse_mode: "HTML" },
-        );
-      } else if (code) {
+      if (code) {
         await bot.telegram.sendMessage(
           user.id,
           `📩 <b>وصلك كود Netflix!</b>\n🔢 الكود: <code>${code}</code>`,
           { parse_mode: "HTML" },
+        );
+      } else if (tvLink) {
+        // "Get Code" email type — send a button so the subscriber can tap to get their code
+        await bot.telegram.sendMessage(
+          user.id,
+          `🔑 <b>وصلك طلب كود Netflix!</b>\n\nاضغط على الزر للحصول على الكود:`,
+          {
+            parse_mode: "HTML",
+            reply_markup: {
+              inline_keyboard: [[{ text: "🎬 احصل على الكود", url: tvLink }]],
+            },
+          },
         );
       }
     } catch (err) {
