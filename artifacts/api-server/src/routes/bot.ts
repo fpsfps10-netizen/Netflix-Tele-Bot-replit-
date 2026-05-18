@@ -8,7 +8,9 @@ router.post("/bot/webhook", async (req, res) => {
     if (req.body?.to && req.body?.content) {
       const content: string = req.body.content;
 
-      const code = (content.match(/\b\d{4,8}\b/) || [])[0];
+      // Match a 4-8 digit number that stands alone on its own line
+      // (avoids matching numbers embedded in UUIDs like d2159632-5904-4d18)
+      const code = (content.match(/^\s*(\d{4,8})\s*$/m) || [])[1];
       const tvLink = (content.match(/https?:\/\/[^\s"<>]*netflix\.com[^\s"<>]*/i) || [])[0];
 
       await sendCodeToUser(req.body.to, code ?? null, tvLink ?? null);
