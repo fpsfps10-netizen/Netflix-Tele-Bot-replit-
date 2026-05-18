@@ -1,7 +1,7 @@
 import { Telegraf, Markup } from "telegraf";
 import { db } from "@workspace/db";
 import { subscribersTable, suppliersTable, netflixAccountsTable } from "@workspace/db";
-import { eq, ilike, or, count } from "drizzle-orm";
+import { eq, ilike, or, count, ne } from "drizzle-orm";
 import { logger } from "./logger.js";
 
 const WHATSAPP_LINK = "https://wa.me/213555862000";
@@ -77,7 +77,66 @@ async function getSupplier(telegramId: number) {
 // ─── /start ────────────────────────────────────────────────────────────────
 bot.start(async (ctx) => {
   const userId = ctx.from.id;
+  const payload = ctx.startPayload?.trim().toUpperCase();
 
+  // ── Activation via deep link (supplier added subscriber offline) ──────────
+  if (payload && /^MRN-[A-Z0-9]{4,6}$/.test(payload)) {
+    const [pending] = await db
+      .select()
+      .from(subscribersTable)
+      .where(eq(subscribersTable.code, payload));
+
+    if (pending && pending.id !== userId) {
+      // Check if this Telegram user already has a row
+      const [alreadyExists] = await db
+        .select()
+        .from(subscribersTable)
+        .where(eq(subscribersTable.id, userId));
+
+      if (alreadyExists) {
+        // Merge: copy pending subscription data into the existing row, then delete pending
+        await db
+          .update(subscribersTable)
+          .set({
+            email: pending.email || alreadyExists.email,
+            profileName: pending.profileName || alreadyExists.profileName,
+            expiryDate: pending.expiryDate || alreadyExists.expiryDate,
+            supplierId: pending.supplierId ?? alreadyExists.supplierId,
+            netflixAccountId: pending.netflixAccountId ?? alreadyExists.netflixAccountId,
+            updatedAt: new Date(),
+          })
+          .where(eq(subscribersTable.id, userId));
+        await db
+          .delete(subscribersTable)
+          .where(eq(subscribersTable.code, payload));
+      } else {
+        // Update the pending (offline) subscriber's ID to the real Telegram ID
+        await db
+          .update(subscribersTable)
+          .set({ id: userId, name: ctx.from.first_name ?? pending.name, updatedAt: new Date() })
+          .where(eq(subscribersTable.code, payload));
+      }
+
+      const [activated] = await db
+        .select()
+        .from(subscribersTable)
+        .where(eq(subscribersTable.id, userId));
+
+      return ctx.replyWithHTML(
+        `🎉 <b>تم تفعيل اشتراكك بنجاح!</b>\n\n` +
+          `👤 الاسم: <b>${activated?.name ?? ctx.from.first_name}</b>\n` +
+          `🔖 رمزك: <code>${activated?.code ?? payload}</code>\n` +
+          `📅 الانتهاء: ${activated?.expiryDate ?? "—"}\n\n` +
+          `ستصلك أكواد Netflix تلقائياً هنا.`,
+        Markup.keyboard([
+          ["📋 حالتي", "🏠 طلب كود نيتفليكس"],
+          ["📞 الدعم"],
+        ]).resize(),
+      );
+    }
+  }
+
+  // ── Normal /start ─────────────────────────────────────────────────────────
   const [existing] = await db
     .select()
     .from(subscribersTable)
@@ -191,7 +250,7 @@ bot.hears("➕ إضافة زبون", async (ctx) => {
     supplierId: supplier.id,
     newSub: {},
   };
-  ctx.reply("📝 أرسل اسم الزبون الجديد:\n\n_(إضافة زبون بدون تيليغرام — لن يستقبل رسائل تلقائية)_", { parse_mode: "Markdown" });
+  ctx.reply("📝 أرسل اسم الزبون الجديد:");
 });
 
 // ─── Supplier: ربط زبون بحساب (existing Telegram user) ────────────────────
@@ -559,13 +618,18 @@ bot.on("text", async (ctx, next) => {
       });
 
       delete tempState[ctx.from.id];
+      const botUsername = ctx.botInfo.username;
+      const activationLink = `https://t.me/${botUsername}?start=${code}`;
+
       return ctx.replyWithHTML(
         `🎉 تم إضافة الزبون!\n\n` +
           `👤 الاسم: <b>${name}</b>\n` +
           `🔖 الرمز: <code>${code}</code>\n` +
           `💿 الحساب: <code>${account?.email ?? "—"}</code>\n` +
           `👤 البروفايل: ${profileName}\n` +
-          `📅 الانتهاء: ${expiryDate}`,
+          `📅 الانتهاء: ${expiryDate}\n\n` +
+          `🔗 <b>رابط التفعيل — أرسله للزبون:</b>\n${activationLink}\n\n` +
+          `عند ضغطه على الرابط سيُفعَّل حسابه ويبدأ باستقبال أكواد Netflix تلقائياً.`,
       );
     }
     return next();
