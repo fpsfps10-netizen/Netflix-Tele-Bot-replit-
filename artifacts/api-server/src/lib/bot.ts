@@ -400,10 +400,30 @@ bot.action(/acc_(.+)/, async (ctx) => {
   safeAnswer(ctx);
 });
 
+// ─── Helpers ───────────────────────────────────────────────────────────────
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+// Keyboard button texts — if user presses these during a flow, cancel the flow
+const KEYBOARD_BUTTONS = [
+  "📋 حالتي", "🏠 طلب كود نيتفليكس", "📞 الدعم",
+  "⚙️ إدارة المشتركين", "🔍 البحث عن زبون",
+  "➕ إضافة زبون", "🔗 ربط زبون بحساب", "👥 زبائني", "💿 حساباتي (Netflix)",
+];
+
 // ─── Text handler ──────────────────────────────────────────────────────────
 bot.on("text", async (ctx, next) => {
   const state = tempState[ctx.from.id];
   if (!state) return next();
+
+  const text = ctx.message.text;
+
+  // ── Cancel if user sends a command ("/...") or presses a keyboard button ──
+  if (text.startsWith("/") || KEYBOARD_BUTTONS.includes(text)) {
+    delete tempState[ctx.from.id];
+    await ctx.reply("⚠️ تم إلغاء العملية الحالية.");
+    return next();
+  }
 
   // ── Supplier: link existing subscriber ───────────────────────────────────
   if (state.role === "supplier" && state.supplierId) {
@@ -440,6 +460,9 @@ bot.on("text", async (ctx, next) => {
     // Step 2: receive expiry date (after account selected via callback)
     if (state.step === "sup_link_date") {
       const expiryDate = ctx.message.text.trim();
+      if (!DATE_RE.test(expiryDate)) {
+        return ctx.reply("❌ صيغة التاريخ غير صحيحة.\nأرسل التاريخ بهذا الشكل: YYYY-MM-DD\nمثال: 2026-06-01");
+      }
       const [account] = await db
         .select()
         .from(netflixAccountsTable)
@@ -504,14 +527,17 @@ bot.on("text", async (ctx, next) => {
     }
 
     if (state.step === "sup_profile") {
-      state.newSub!.profileName = ctx.message.text;
+      state.newSub!.profileName = ctx.message.text.trim();
       state.step = "sup_date";
-      return ctx.reply("📅 أرسل تاريخ الانتهاء (YYYY-MM-DD):");
+      return ctx.reply("📅 أرسل تاريخ الانتهاء (YYYY-MM-DD):\nمثال: 2026-06-01");
     }
 
     if (state.step === "sup_date") {
       const { name, profileName } = state.newSub!;
-      const expiryDate = ctx.message.text;
+      const expiryDate = ctx.message.text.trim();
+      if (!DATE_RE.test(expiryDate)) {
+        return ctx.reply("❌ صيغة التاريخ غير صحيحة.\nأرسل التاريخ بهذا الشكل: YYYY-MM-DD\nمثال: 2026-06-01");
+      }
 
       const [account] = await db
         .select()
@@ -576,9 +602,13 @@ bot.on("text", async (ctx, next) => {
 
   const targetId = state.targetId!;
   if (state.step === "email") {
+    const email = ctx.message.text.trim();
+    if (!EMAIL_RE.test(email)) {
+      return ctx.reply("❌ الإيميل غير صحيح.\nأرسل إيميلاً صحيحاً مثل: example@gmail.com");
+    }
     await db
       .update(subscribersTable)
-      .set({ email: ctx.message.text, updatedAt: new Date() })
+      .set({ email, updatedAt: new Date() })
       .where(eq(subscribersTable.id, targetId));
     tempState[ctx.from.id] = { ...state, step: "profile" };
     return ctx.reply("✅ تم حفظ الإيميل. الآن أرسل اسم البروفايل:");
@@ -586,15 +616,19 @@ bot.on("text", async (ctx, next) => {
   if (state.step === "profile") {
     await db
       .update(subscribersTable)
-      .set({ profileName: ctx.message.text, updatedAt: new Date() })
+      .set({ profileName: ctx.message.text.trim(), updatedAt: new Date() })
       .where(eq(subscribersTable.id, targetId));
     tempState[ctx.from.id] = { ...state, step: "date" };
-    return ctx.reply("✅ تم حفظ البروفايل. الآن أرسل تاريخ الانتهاء (YYYY-MM-DD):");
+    return ctx.reply("✅ تم حفظ البروفايل. الآن أرسل تاريخ الانتهاء:\nالصيغة: YYYY-MM-DD  مثال: 2026-06-01");
   }
   if (state.step === "date") {
+    const expiryDate = ctx.message.text.trim();
+    if (!DATE_RE.test(expiryDate)) {
+      return ctx.reply("❌ صيغة التاريخ غير صحيحة.\nأرسل التاريخ بهذا الشكل: YYYY-MM-DD\nمثال: 2026-06-01");
+    }
     await db
       .update(subscribersTable)
-      .set({ expiryDate: ctx.message.text, updatedAt: new Date() })
+      .set({ expiryDate, updatedAt: new Date() })
       .where(eq(subscribersTable.id, targetId));
     delete tempState[ctx.from.id];
     return ctx.reply("🎉 تم تحديث بيانات الزبون بنجاح!");
