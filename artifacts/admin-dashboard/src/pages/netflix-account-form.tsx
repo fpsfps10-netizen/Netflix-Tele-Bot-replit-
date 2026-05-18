@@ -19,6 +19,7 @@ const formSchema = z.object({
   password: z.string().min(1, "كلمة المرور مطلوبة"),
   maxProfiles: z.coerce.number().min(1, "يجب أن يكون 1 على الأقل"),
   notes: z.string().optional(),
+  expiryDate: z.string().optional(),
 });
 
 export default function NetflixAccountForm() {
@@ -44,6 +45,7 @@ export default function NetflixAccountForm() {
       password: "",
       maxProfiles: 5,
       notes: "",
+      expiryDate: "",
     },
   });
 
@@ -55,6 +57,7 @@ export default function NetflixAccountForm() {
         password: account.password,
         maxProfiles: account.maxProfiles,
         notes: account.notes || "",
+        expiryDate: account.expiryDate || "",
       });
     }
   }, [isEdit, account, form]);
@@ -177,6 +180,20 @@ export default function NetflixAccountForm() {
                     <FormLabel>عدد الملفات الأقصى</FormLabel>
                     <FormControl>
                       <Input type="number" min="1" {...field} className="bg-background border-input" dir="ltr" />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+
+              <FormField
+                control={form.control}
+                name="expiryDate"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>تاريخ انتهاء الحساب (اختياري)</FormLabel>
+                    <FormControl>
+                      <Input type="date" {...field} className="bg-background border-input" dir="ltr" />
                     </FormControl>
                     <FormMessage />
                   </FormItem>

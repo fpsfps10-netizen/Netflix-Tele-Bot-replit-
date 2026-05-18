@@ -223,9 +223,26 @@ bot.hears("💿 حساباتي (Netflix)", async (ctx) => {
 
   const countMap = new Map(countRows.map((r) => [r.netflixAccountId, r.total]));
 
-  const lines = accounts.map(
-    (acc) => `• ${acc.email}\n  المشتركون: ${countMap.get(acc.id) ?? 0}/${acc.maxProfiles}`,
-  );
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+
+  const lines = accounts.map((acc) => {
+    const subsLine = `المشتركون: ${countMap.get(acc.id) ?? 0}/${acc.maxProfiles}`;
+    let expiryLine = "";
+    if (acc.expiryDate) {
+      const expiry = new Date(acc.expiryDate); expiry.setHours(0, 0, 0, 0);
+      const diff = Math.ceil((expiry.getTime() - today.getTime()) / 86400000);
+      if (diff < 0) {
+        expiryLine = `\n  📅 الانتهاء: ${acc.expiryDate} ⚠️ منتهي!`;
+      } else if (diff === 0) {
+        expiryLine = `\n  📅 الانتهاء: ${acc.expiryDate} ⚠️ اليوم!`;
+      } else if (diff <= 5) {
+        expiryLine = `\n  📅 الانتهاء: ${acc.expiryDate} (⚠️ متبقي ${diff} أيام)`;
+      } else {
+        expiryLine = `\n  📅 الانتهاء: ${acc.expiryDate} (✅ متبقي ${diff} يوم)`;
+      }
+    }
+    return `• ${acc.email}\n  ${subsLine}${expiryLine}`;
+  });
 
   ctx.reply(`💿 حساباتك على Netflix (${accounts.length}):\n\n${lines.join("\n\n")}`);
 });

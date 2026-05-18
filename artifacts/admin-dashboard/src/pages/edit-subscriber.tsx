@@ -213,7 +213,7 @@ export default function EditSubscriber() {
                         <option value="">بدون مورد</option>
                         {suppliers?.map(supplier => (
                           <option key={supplier.id} value={supplier.id}>
-                            {supplier.name} ({supplier.email})
+                            {supplier.name}
                           </option>
                         ))}
                       </select>

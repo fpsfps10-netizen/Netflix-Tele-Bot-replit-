@@ -22,6 +22,7 @@ router.get("/netflix-accounts", async (req, res) => {
       password: netflixAccountsTable.password,
       maxProfiles: netflixAccountsTable.maxProfiles,
       notes: netflixAccountsTable.notes,
+      expiryDate: netflixAccountsTable.expiryDate,
       createdAt: netflixAccountsTable.createdAt,
       updatedAt: netflixAccountsTable.updatedAt,
       subscriberCount: count(subscribersTable.id),

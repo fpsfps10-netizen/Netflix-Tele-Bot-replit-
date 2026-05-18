@@ -19,6 +19,7 @@ export interface NetflixAccount {
   password: string;
   maxProfiles: number;
   notes: string;
+  expiryDate?: string | null;
   subscriberCount?: number;
   subscribers?: Subscriber[];
   createdAt: string;

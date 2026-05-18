@@ -12,6 +12,7 @@ export const netflixAccountsTable = pgTable("netflix_accounts", {
   password: text("password").notNull().default(""),
   maxProfiles: integer("max_profiles").notNull().default(5),
   notes: text("notes").notNull().default(""),
+  expiryDate: text("expiry_date"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });

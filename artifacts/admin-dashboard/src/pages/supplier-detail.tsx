@@ -108,11 +108,16 @@ export default function SupplierDetail() {
                       <TableHead className="text-right">كلمة المرور</TableHead>
                       <TableHead className="text-center">الملفات</TableHead>
                       <TableHead className="text-center">المشتركين</TableHead>
+                      <TableHead className="text-center">تاريخ الانتهاء</TableHead>
                       <TableHead className="text-left">إجراءات</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {supplier.netflixAccounts.map(acc => (
+                    {supplier.netflixAccounts.map(acc => {
+                      const accExpiry = getExpiryStatus(acc.expiryDate ?? null);
+                      const accExpired = accExpiry.status === "expired";
+                      const accWarning = accExpiry.status === "warning";
+                      return (
                       <TableRow key={acc.id} className="border-border">
                         <TableCell dir="ltr" className="text-right font-medium">{acc.email}</TableCell>
                         <TableCell>
@@ -135,6 +140,20 @@ export default function SupplierDetail() {
                           <Badge variant="secondary" className="bg-muted text-foreground">
                             {acc.subscriberCount || 0} / {acc.maxProfiles}
                           </Badge>
+                        </TableCell>
+                        <TableCell className="text-center">
+                          {acc.expiryDate ? (
+                            <div className="flex flex-col items-center gap-0.5">
+                              <span dir="ltr" className={`text-sm font-bold ${accExpired ? 'text-destructive' : accWarning ? 'text-amber-500' : 'text-emerald-500'}`}>
+                                {acc.expiryDate}
+                              </span>
+                              <span className={`text-xs ${accExpired ? 'text-destructive' : accWarning ? 'text-amber-500' : 'text-muted-foreground'}`}>
+                                {accExpired ? 'منتهي' : `${accExpiry.daysRemaining} يوم`}
+                              </span>
+                            </div>
+                          ) : (
+                            <span className="text-muted-foreground text-xs">—</span>
+                          )}
                         </TableCell>
                         <TableCell className="text-left">
                           <div className="flex justify-end gap-1">
@@ -171,7 +190,8 @@ export default function SupplierDetail() {
                           </div>
                         </TableCell>
                       </TableRow>
-                    ))}
+                    );
+                    })}
                   </TableBody>
                 </Table>
               </div>
