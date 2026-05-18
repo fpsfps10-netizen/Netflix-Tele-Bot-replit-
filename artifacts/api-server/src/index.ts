@@ -1,9 +1,9 @@
 import app from "./app";
 import { logger } from "./lib/logger";
 import cron from "node-cron";
-import { setupBotWebhook, checkExpiryAndNotify, sendAdminDigest } from "./lib/bot.js";
+import { setupBotWebhook, checkExpiryAndNotify, sendAdminDigest, bot } from "./lib/bot.js";
 
-// ─── Prevent unhandled rejections from crashing the process ────────────────
+// ─── Prevent ANY unhandled error from crashing the process ─────────────────
 process.on("unhandledRejection", (reason) => {
   logger.error({ reason }, "Unhandled promise rejection — process kept alive");
 });
@@ -12,50 +12,72 @@ process.on("uncaughtException", (err) => {
 });
 
 const rawPort = process.env["PORT"];
-if (!rawPort) throw new Error("PORT environment variable is required but was not provided.");
+if (!rawPort) throw new Error("PORT environment variable is required.");
 const port = Number(rawPort);
 if (Number.isNaN(port) || port <= 0) throw new Error(`Invalid PORT value: "${rawPort}"`);
 
-app.listen(port, (err) => {
+const isProduction = process.env.NODE_ENV === "production";
+
+app.listen(port, async (err) => {
   if (err) {
     logger.error({ err }, "Error listening on port");
     process.exit(1);
   }
 
-  logger.info({ port }, "Server listening");
+  logger.info({ port, isProduction }, "Server listening");
 
-  // Prefer the production .replit.app domain for the webhook
-  const allDomains = (process.env.REPLIT_DOMAINS ?? "").split(",").map((d) => d.trim()).filter(Boolean);
-  const prodDomain = allDomains.find((d) => d.endsWith(".replit.app")) ?? allDomains[0];
+  if (isProduction) {
+    // ── PRODUCTION: always use the stable .replit.app webhook ─────────────
+    const allDomains = (process.env.REPLIT_DOMAINS ?? "")
+      .split(",")
+      .map((d) => d.trim())
+      .filter(Boolean);
 
-  if (prodDomain) {
-    const webhookUrl = `https://${prodDomain}/api/bot/webhook`;
-    setupBotWebhook(webhookUrl);
+    // Prefer the permanent .replit.app domain over ephemeral preview domains
+    const prodDomain =
+      allDomains.find((d) => d.endsWith(".replit.app")) ?? allDomains[0];
+
+    if (prodDomain) {
+      const webhookUrl = `https://${prodDomain}/api/bot/webhook`;
+      setupBotWebhook(webhookUrl);
+      logger.info({ webhookUrl }, "Production webhook configured");
+    } else {
+      logger.error("No domain found in REPLIT_DOMAINS — bot will not receive updates");
+    }
   } else {
-    logger.warn("REPLIT_DOMAINS not set — starting bot in polling mode");
-    import("./lib/bot.js").then(({ bot }) => {
-      bot.launch().catch((err) => logger.error({ err }, "Bot launch error"));
-    });
+    // ── DEVELOPMENT: use polling so we don't overwrite the production webhook
+    logger.info("Development mode — starting bot in polling mode (production webhook is untouched)");
+    try {
+      await bot.launch();
+      logger.info("Bot polling started");
+    } catch (err) {
+      logger.error({ err }, "Bot polling launch failed");
+    }
   }
 
   // ── Cron jobs ─────────────────────────────────────────────────────────
   cron.schedule("0 10 * * *", async () => {
     logger.info("Running daily expiry check");
-    await checkExpiryAndNotify().catch((err) => logger.error({ err }, "Expiry check failed"));
+    await checkExpiryAndNotify().catch((err) =>
+      logger.error({ err }, "Expiry check failed"),
+    );
   });
 
   cron.schedule("30 10 * * *", async () => {
     logger.info("Running admin digest");
-    await sendAdminDigest().catch((err) => logger.error({ err }, "Admin digest failed"));
+    await sendAdminDigest().catch((err) =>
+      logger.error({ err }, "Admin digest failed"),
+    );
   });
 
-  // Keep-alive ping every 4 minutes to prevent cold starts
-  cron.schedule("*/4 * * * *", async () => {
-    try {
-      const res = await fetch(`http://localhost:${port}/api/healthz`);
-      if (!res.ok) logger.warn({ status: res.status }, "Keep-alive ping failed");
-    } catch (err) {
-      logger.warn({ err }, "Keep-alive ping error");
-    }
-  });
+  // ── Keep-alive: ping health endpoint every 3 minutes ─────────────────
+  if (isProduction) {
+    cron.schedule("*/3 * * * *", async () => {
+      try {
+        await fetch(`http://localhost:${port}/api/healthz`);
+      } catch {
+        // silent — just keeping the process warm
+      }
+    });
+  }
 });
