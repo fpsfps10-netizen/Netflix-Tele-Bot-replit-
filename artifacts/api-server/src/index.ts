@@ -70,14 +70,27 @@ app.listen(port, async (err) => {
     );
   });
 
-  // ── Keep-alive: ping health endpoint every 3 minutes ─────────────────
+  // ── Keep-alive: ping the public health endpoint every 3 minutes ──────
+  // Hitting the external URL (not localhost) ensures Replit sees real
+  // inbound traffic and doesn't put the deployment to sleep.
   if (isProduction) {
-    cron.schedule("*/3 * * * *", async () => {
-      try {
-        await fetch(`http://localhost:${port}/api/healthz`);
-      } catch {
-        // silent — just keeping the process warm
-      }
-    });
+    const allDomains2 = (process.env.REPLIT_DOMAINS ?? "")
+      .split(",")
+      .map((d) => d.trim())
+      .filter(Boolean);
+    const keepAliveDomain =
+      allDomains2.find((d) => d.endsWith(".replit.app")) ?? allDomains2[0];
+
+    if (keepAliveDomain) {
+      const keepAliveUrl = `https://${keepAliveDomain}/api/healthz`;
+      logger.info({ keepAliveUrl }, "Keep-alive pinger registered");
+      cron.schedule("*/3 * * * *", async () => {
+        try {
+          await fetch(keepAliveUrl);
+        } catch {
+          // silent
+        }
+      });
+    }
   }
 });
