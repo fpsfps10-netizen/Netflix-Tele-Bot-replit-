@@ -16,7 +16,7 @@ import { ArrowRight } from "lucide-react";
 
 const formSchema = z.object({
   email: z.string().email("البريد الإلكتروني غير صالح"),
-  profileName: z.string().min(1, "اسم الملف الشخصي مطلوب"),
+  profileName: z.string().optional().default(""),
   expiryDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "الصيغة يجب أن تكون YYYY-MM-DD"),
   supplierId: z.coerce.number().nullable().optional(),
   netflixAccountId: z.coerce.number().nullable().optional(),
@@ -134,9 +134,9 @@ export default function EditSubscriber() {
                 name="profileName"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>اسم الملف الشخصي</FormLabel>
+                    <FormLabel>اسم الملف الشخصي <span className="text-muted-foreground text-xs font-normal">(اختياري)</span></FormLabel>
                     <FormControl>
-                      <Input placeholder="Profile 1" {...field} className="bg-background border-input" />
+                      <Input placeholder="Profile 1 — اتركه فارغاً إذا اشترى حساباً كاملاً" {...field} value={field.value ?? ""} className="bg-background border-input" />
                     </FormControl>
                     <FormMessage />
                   </FormItem>

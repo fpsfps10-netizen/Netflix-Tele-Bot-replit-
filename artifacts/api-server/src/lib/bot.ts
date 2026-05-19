@@ -453,6 +453,16 @@ bot.action(/select_(.+)/, async (ctx) => {
   );
 });
 
+// ─── Supplier: skip profile name (full account purchase) ─────────────────────
+bot.action("skip_profile", async (ctx) => {
+  const state = tempState[ctx.from.id];
+  if (!state || state.role !== "supplier" || state.step !== "sup_profile") return safeAnswer(ctx);
+  state.newSub!.profileName = "";
+  state.step = "sup_date";
+  await safeAnswer(ctx);
+  return ctx.reply("📅 أرسل تاريخ الانتهاء (YYYY-MM-DD):\nمثال: 2026-06-01");
+});
+
 // ─── Supplier: account selection for NEW subscriber ─────────────────────────
 bot.action(/acc_(.+)/, async (ctx) => {
   const accountId = Number(ctx.match[1]);
@@ -464,7 +474,13 @@ bot.action(/acc_(.+)/, async (ctx) => {
   if (state.step === "sup_account_select") {
     state.step = "sup_profile";
     await safeAnswer(ctx);
-    return ctx.reply("👤 أرسل اسم البروفايل (Profile) لهذا الزبون:");
+    return ctx.reply(
+      "👤 أرسل اسم البروفايل (Profile) لهذا الزبون:\n\n_(إذا اشترى حساباً كاملاً اضغط تخطي)_",
+      {
+        parse_mode: "Markdown",
+        ...Markup.inlineKeyboard([[Markup.button.callback("⏭️ تخطي (حساب كامل)", "skip_profile")]]),
+      },
+    );
   }
 
   if (state.step === "sup_link_account_select") {
@@ -603,7 +619,8 @@ bot.on("text", async (ctx, next) => {
     }
 
     if (state.step === "sup_profile") {
-      state.newSub!.profileName = ctx.message.text.trim();
+      const raw = ctx.message.text.trim();
+      state.newSub!.profileName = raw === "-" ? "" : raw;
       state.step = "sup_date";
       return ctx.reply("📅 أرسل تاريخ الانتهاء (YYYY-MM-DD):\nمثال: 2026-06-01");
     }
