@@ -9,6 +9,8 @@ export function useSubscribers() {
       if (!res.ok) throw new Error("Failed to fetch subscribers");
       return res.json();
     },
+    refetchInterval: 30000,
+    refetchOnWindowFocus: true,
   });
 }
 
