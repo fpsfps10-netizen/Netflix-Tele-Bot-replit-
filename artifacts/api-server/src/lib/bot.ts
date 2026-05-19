@@ -750,7 +750,6 @@ export async function sendCodeToUser(
           { parse_mode: "HTML" },
         );
       } else if (tvLink) {
-        // "Get Code" email type — send a button so the subscriber can tap to get their code
         await bot.telegram.sendMessage(
           user.id,
           `🔑 <b>وصلك طلب كود Netflix!</b>\n\nاضغط على الزر للحصول على الكود:`,
@@ -762,8 +761,38 @@ export async function sendCodeToUser(
           },
         );
       }
-    } catch (err) {
+    } catch (err: unknown) {
       logger.warn({ userId: user.id, err }, "Failed to send code to subscriber");
+
+      // If subscriber hasn't activated their Telegram yet, notify admins so no code is lost
+      const isChatNotFound =
+        typeof err === "object" &&
+        err !== null &&
+        "message" in err &&
+        typeof (err as { message: unknown }).message === "string" &&
+        (err as { message: string }).message.includes("chat not found");
+
+      if (isChatNotFound) {
+        for (const adminId of ADMIN_IDS) {
+          try {
+            const codeOrLink = code
+              ? `🔢 الكود: <code>${code}</code>`
+              : `🔗 رابط الكود: ${tvLink}`;
+            await bot.telegram.sendMessage(
+              adminId,
+              `⚠️ <b>كود لم يصل للزبون!</b>\n\n` +
+                `👤 الزبون: <b>${user.name || String(user.id)}</b> [${user.code ?? "—"}]\n` +
+                `📧 الإيميل: <code>${user.email}</code>\n` +
+                `${codeOrLink}\n\n` +
+                `السبب: الزبون لم يفعّل حسابه بعد (لم يضغط رابط التفعيل).\n` +
+                `أرسل له الكود يدوياً أو أعطه رابط التفعيل.`,
+              { parse_mode: "HTML" },
+            );
+          } catch (adminErr) {
+            logger.warn({ adminId, adminErr }, "Failed to notify admin of undelivered code");
+          }
+        }
+      }
     }
   }
 }
