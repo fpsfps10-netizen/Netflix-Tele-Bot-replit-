@@ -62,7 +62,7 @@ catalog:
   tailwind-merge: ^3.3.1
   tailwindcss: ^4.1.14
   tsx: ^4.21.0
-  vite: ^7.3.2
+  vite: ^7.3.5
   wouter: ^3.3.5
   zod: ^3.25.76
 
@@ -157,4 +157,28 @@ overrides:
   "@expo/ngrok-bin>@expo/ngrok-bin-win32-x64": "-"
   # drizzle-kit uses esbuild internally on an older version that's vulnerable, this overrides it
   "@esbuild-kit/esm-loader": "npm:tsx@^4.21.0"
-  esbuild: "0.27.3"
+  esbuild: "0.28.1"
+  # Security overrides — pin transitive deps to patched versions
+  # picomatch: v2 branch (used by micromatch) >= 2.3.2; v4 branch (used by vite) >= 4.0.4
+  "micromatch>picomatch": "^2.3.2"
+  "vite>picomatch": "^4.0.4"
+  # path-to-regexp used by express router — ReDoS fixed in 8.4.0
+  "path-to-regexp": "^8.4.0"
+  # fast-uri — two CVEs fixed in 3.1.2
+  "fast-uri": "^3.1.2"
+  # lodash — code-injection + prototype-pollution fixed in 4.18.0
+  "lodash": "^4.18.0"
+  # yaml — stack overflow via deep nesting fixed in 2.8.3
+  "yaml": "^2.8.3"
+  # markdown-it — quadratic-complexity DoS fixed in 14.2.0
+  "markdown-it": "^14.2.0"
+  # brace-expansion v2 branch — process hang fixed in 2.0.3
+  "minimatch>brace-expansion": "^2.0.3"
+  # js-yaml — quadratic-complexity DoS fixed in 4.2.0
+  "js-yaml": "^4.2.0"
+  # qs — DoS via null entries fixed in 6.15.2
+  "qs": "^6.15.2"
+  # postcss — XSS via unescaped </style> fixed in 8.5.10
+  "postcss": "^8.5.10"
+  # @babel/core — arbitrary file read via sourceMappingURL fixed in 7.29.6
+  "@babel/core": "^7.29.6"
