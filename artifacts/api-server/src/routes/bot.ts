@@ -12,12 +12,12 @@ router.post("/bot/webhook", async (req, res) => {
       // (avoids matching numbers embedded in UUIDs like d2159632-5904-4d18)
       const code = (content.match(/^\s*(\d{4,8})\s*$/m) || [])[1];
 
-      // Try to extract a Netflix "Get Code" link:
-      // 1. Prefer specific travel/tmpaccess/verify keywords
-      // 2. Fall back to any netflix.com URL in the content
+      // Try to extract the Netflix "Get Code" / travel-verify link.
+      // Priority 1: travel/verify/tmpaccess action URLs (the real "Get Code" button)
+      // Priority 2: any netflix.com URL that is NOT a notification-settings or unsubscribe link
       const getCodeLink =
-        (content.match(/https?:\/\/[^\s"<>]*netflix\.com[^\s"<>]*(?:travel|tmpaccess|verify|gate|token)[^\s"<>]*/i) || [])[0] ??
-        (content.match(/https?:\/\/[^\s"<>]*netflix\.com\/[^\s"<>]{10,}/i) || [])[0] ??
+        (content.match(/https?:\/\/[^\s"<>]*netflix\.com[^\s"<>]*(?:travel|tmpaccess|verify|gate|nftoken)[^\s"<>]*/i) || [])[0] ??
+        (content.match(/https?:\/\/[^\s"<>]*netflix\.com\/(?!notificationsettings|account\/notification|manageaccount|unsubscribe)[^\s"<>]{15,}/i) || [])[0] ??
         null;
 
       req.log.info(
