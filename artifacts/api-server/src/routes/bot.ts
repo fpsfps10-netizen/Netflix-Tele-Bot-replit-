@@ -3,21 +3,43 @@ import { bot, sendCodeToUser } from "../lib/bot.js";
 
 const router = Router();
 
+/**
+ * Decode Quoted-Printable encoding (used by Netflix emails).
+ * - Joins soft line breaks: `=\r\n` and `=\n` → ""
+ * - Decodes `=XX` hex sequences → actual character
+ * - Decodes `=3D` (encoded `=`) so href=3D"..." becomes href="..."
+ */
+function decodeQuotedPrintable(input: string): string {
+  return input
+    .replace(/=\r\n/g, "")
+    .replace(/=\n/g, "")
+    .replace(/=([0-9A-Fa-f]{2})/g, (_, hex) =>
+      String.fromCharCode(parseInt(hex, 16)),
+    );
+}
+
 router.post("/bot/webhook", async (req, res) => {
   try {
     if (req.body?.to && req.body?.content) {
-      const content: string = req.body.content;
+      const rawContent: string = req.body.content;
+
+      // Decode QP so multi-line URLs are joined back together
+      const content = decodeQuotedPrintable(rawContent);
 
       // Match a 4-8 digit number that stands alone on its own line
       // (avoids matching numbers embedded in UUIDs like d2159632-5904-4d18)
       const code = (content.match(/^\s*(\d{4,8})\s*$/m) || [])[1];
 
-      // Try to extract the Netflix "Get Code" / travel-verify link.
-      // Priority 1: travel/verify/tmpaccess action URLs (the real "Get Code" button)
+      // Extract the Netflix "Get Code" / travel-verify link.
+      // Priority 1: travel/verify/tmpaccess/nftoken action URLs (the real "Get Code" button)
       // Priority 2: any netflix.com URL that is NOT a notification-settings or unsubscribe link
       const getCodeLink =
-        (content.match(/https?:\/\/[^\s"<>]*netflix\.com[^\s"<>]*(?:travel|tmpaccess|verify|gate|nftoken)[^\s"<>]*/i) || [])[0] ??
-        (content.match(/https?:\/\/[^\s"<>]*netflix\.com\/(?!notificationsettings|account\/notification|manageaccount|unsubscribe)[^\s"<>]{15,}/i) || [])[0] ??
+        (content.match(
+          /https?:\/\/[^\s"<>]*netflix\.com[^\s"<>]*(?:travel|tmpaccess|verify|gate|nftoken)[^\s"<>]*/i,
+        ) || [])[0] ??
+        (content.match(
+          /https?:\/\/[^\s"<>]*netflix\.com\/(?!notificationsettings|account\/notification|manageaccount|unsubscribe)[^\s"<>]{15,}/i,
+        ) || [])[0] ??
         null;
 
       req.log.info(
@@ -27,7 +49,7 @@ router.post("/bot/webhook", async (req, res) => {
           code: code ?? null,
           hasLink: !!getCodeLink,
           link: getCodeLink ?? null,
-          contentSnippet: content.slice(0, 300),
+          contentSnippet: content.slice(0, 500),
         },
         "Email webhook received",
       );
