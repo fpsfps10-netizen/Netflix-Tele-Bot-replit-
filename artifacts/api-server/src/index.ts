@@ -2,6 +2,7 @@ import app from "./app";
 import { logger } from "./lib/logger";
 import cron from "node-cron";
 import { setupBotWebhook, checkExpiryAndNotify, sendAdminDigest, bot } from "./lib/bot.js";
+import { pool } from "@workspace/db";
 
 // ─── Prevent ANY unhandled error from crashing the process ─────────────────
 process.on("unhandledRejection", (reason) => {
@@ -18,6 +19,22 @@ if (Number.isNaN(port) || port <= 0) throw new Error(`Invalid PORT value: "${raw
 
 const isProduction = process.env.NODE_ENV === "production";
 
+// ─── Wake up Neon DB on startup (prevents first-request cold-start failure) ─
+async function wakeDatabase(retries = 5, delayMs = 2000): Promise<void> {
+  for (let i = 1; i <= retries; i++) {
+    try {
+      await pool.query("SELECT 1");
+      logger.info("Database connection established");
+      return;
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      logger.warn({ attempt: i, err: msg }, "DB wake-up attempt failed — retrying...");
+      if (i < retries) await new Promise((r) => setTimeout(r, delayMs));
+    }
+  }
+  logger.error("Could not wake database after all retries — continuing anyway");
+}
+
 app.listen(port, async (err) => {
   if (err) {
     logger.error({ err }, "Error listening on port");
@@ -26,6 +43,9 @@ app.listen(port, async (err) => {
 
   logger.info({ port, isProduction }, "Server listening");
 
+  // Wake DB immediately so the first real request doesn't fail
+  await wakeDatabase();
+
   if (isProduction) {
     // ── PRODUCTION: always use the stable .replit.app webhook ─────────────
     const allDomains = (process.env.REPLIT_DOMAINS ?? "")
@@ -33,7 +53,6 @@ app.listen(port, async (err) => {
       .map((d) => d.trim())
       .filter(Boolean);
 
-    // Prefer the permanent .replit.app domain over ephemeral preview domains
     const prodDomain =
       allDomains.find((d) => d.endsWith(".replit.app")) ?? allDomains[0];
 
@@ -70,9 +89,10 @@ app.listen(port, async (err) => {
     );
   });
 
-  // ── Keep-alive: ping the public health endpoint every 3 minutes ──────
-  // Hitting the external URL (not localhost) ensures Replit sees real
-  // inbound traffic and doesn't put the deployment to sleep.
+  // ── Keep-alive: ping HTTP endpoint + DB every 3 minutes ──────────────
+  // Both pings together prevent:
+  //   1. Replit from sleeping the container (HTTP ping)
+  //   2. Neon from suspending the DB endpoint (DB ping)
   if (isProduction) {
     const allDomains2 = (process.env.REPLIT_DOMAINS ?? "")
       .split(",")
@@ -83,12 +103,21 @@ app.listen(port, async (err) => {
 
     if (keepAliveDomain) {
       const keepAliveUrl = `https://${keepAliveDomain}/api/healthz`;
-      logger.info({ keepAliveUrl }, "Keep-alive pinger registered");
+      logger.info({ keepAliveUrl }, "Keep-alive pinger registered (HTTP + DB)");
+
       cron.schedule("*/3 * * * *", async () => {
+        // 1. HTTP ping — keeps Replit container awake
         try {
           await fetch(keepAliveUrl);
         } catch {
           // silent
+        }
+        // 2. DB ping — keeps Neon endpoint awake
+        try {
+          await pool.query("SELECT 1");
+        } catch (dbErr: unknown) {
+          const msg = dbErr instanceof Error ? dbErr.message : String(dbErr);
+          logger.warn({ err: msg }, "DB keep-alive ping failed");
         }
       });
     }
