@@ -1,6 +1,9 @@
 import express, { type Express } from "express";
 import cors from "cors";
 import pinoHttp from "pino-http";
+import path from "path";
+import { fileURLToPath } from "url";
+import fs from "fs";
 import router from "./routes";
 import { logger } from "./lib/logger";
 
@@ -30,5 +33,24 @@ app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
 app.use("/api", router);
+
+// In production (Railway), serve the admin dashboard as static files.
+// The dashboard is built to artifacts/admin-dashboard/dist/public/
+if (process.env.NODE_ENV === "production") {
+  const dashboardDist = path.resolve(
+    process.cwd(),
+    "artifacts/admin-dashboard/dist/public",
+  );
+  if (fs.existsSync(dashboardDist)) {
+    app.use(express.static(dashboardDist));
+    // Fallback: serve index.html for all non-API routes (SPA routing)
+    app.get("*", (_req, res) => {
+      res.sendFile(path.join(dashboardDist, "index.html"));
+    });
+    logger.info({ dashboardDist }, "Serving admin dashboard as static files");
+  } else {
+    logger.warn({ dashboardDist }, "Dashboard dist not found — skipping static serving");
+  }
+}
 
 export default app;
