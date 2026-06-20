@@ -1,5 +1,5 @@
 import { Telegraf, Markup } from "telegraf";
-import { db } from "@workspace/db";
+import { db, withDbRetry } from "@workspace/db";
 import { subscribersTable, suppliersTable, netflixAccountsTable } from "@workspace/db";
 import { eq, ilike, or, count, ne } from "drizzle-orm";
 import { logger } from "./logger.js";
@@ -739,10 +739,9 @@ export async function sendCodeToUser(
   code: string | null,
   tvLink: string | null,
 ) {
-  const users = await db
-    .select()
-    .from(subscribersTable)
-    .where(eq(subscribersTable.email, email));
+  const users = await withDbRetry(() =>
+    db.select().from(subscribersTable).where(eq(subscribersTable.email, email)),
+  );
 
   const today = new Date();
   today.setHours(0, 0, 0, 0);

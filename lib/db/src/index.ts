@@ -20,3 +20,31 @@ export const pool = new Pool({
 export const db = drizzle(pool, { schema });
 
 export * from "./schema";
+
+/**
+ * Retry a DB operation up to `retries` times when Neon returns
+ * "endpoint disabled" (the compute was suspended between keepalive pings).
+ * Each retry waits `delayMs` ms to give Neon time to wake up.
+ */
+export async function withDbRetry<T>(
+  fn: () => Promise<T>,
+  retries = 4,
+  delayMs = 2500,
+): Promise<T> {
+  for (let attempt = 1; attempt <= retries; attempt++) {
+    try {
+      return await fn();
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      const isNeonSuspended =
+        msg.includes("endpoint") && msg.includes("disabled");
+      if (isNeonSuspended && attempt < retries) {
+        await new Promise((r) => setTimeout(r, delayMs));
+        continue;
+      }
+      throw err;
+    }
+  }
+  // TypeScript needs this — the loop always returns or throws
+  throw new Error("withDbRetry: unreachable");
+}
