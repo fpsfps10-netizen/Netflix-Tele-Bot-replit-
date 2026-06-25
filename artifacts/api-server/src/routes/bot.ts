@@ -31,14 +31,16 @@ router.post("/bot/webhook", async (req, res) => {
       const code = (content.match(/^\s*(\d{4,8})\s*$/m) || [])[1];
 
       // Extract the Netflix "Get Code" / travel-verify link.
-      // Priority 1: travel/verify/tmpaccess/nftoken action URLs (the real "Get Code" button)
-      // Priority 2: any netflix.com URL that is NOT a notification-settings or unsubscribe link
+      // Priority 1: travel/verify/tmpaccess/nftoken action URLs (the real "Get Code" button).
+      //   The path right after netflix.com/ must NOT be a password-reset or login-help
+      //   page — those carry an nftoken too and would otherwise be sent by mistake.
+      // Priority 2: any netflix.com URL that is NOT an account-management / settings link.
       const getCodeLink =
         (content.match(
-          /https?:\/\/[^\s"<>]*netflix\.com[^\s"<>]*(?:travel|tmpaccess|verify|gate|nftoken)[^\s"<>]*/i,
+          /https?:\/\/[^\s"<>]*netflix\.com\/(?!password|loginhelp)[^\s"<>]*(?:travel|tmpaccess|verify|gate|nftoken)[^\s"<>]*/i,
         ) || [])[0] ??
         (content.match(
-          /https?:\/\/[^\s"<>]*netflix\.com\/(?!notificationsettings|account\/notification|manageaccount|unsubscribe)[^\s"<>]{15,}/i,
+          /https?:\/\/[^\s"<>]*netflix\.com\/(?!notificationsettings|account\/notification|manageaccount|unsubscribe|password|loginhelp)[^\s"<>]{15,}/i,
         ) || [])[0] ??
         null;
 
