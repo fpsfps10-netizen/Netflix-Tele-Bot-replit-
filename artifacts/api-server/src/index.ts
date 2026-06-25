@@ -89,37 +89,18 @@ app.listen(port, async (err) => {
     );
   });
 
-  // ── Keep-alive: ping HTTP endpoint + DB every 3 minutes ──────────────
-  // Both pings together prevent:
-  //   1. Replit from sleeping the container (HTTP ping)
-  //   2. Neon from suspending the DB endpoint (DB ping)
-  if (isProduction) {
-    const allDomains2 = (process.env.REPLIT_DOMAINS ?? "")
-      .split(",")
-      .map((d) => d.trim())
-      .filter(Boolean);
-    const keepAliveDomain =
-      allDomains2.find((d) => d.endsWith(".replit.app")) ?? allDomains2[0];
-
-    if (keepAliveDomain) {
-      const keepAliveUrl = `https://${keepAliveDomain}/api/healthz`;
-      logger.info({ keepAliveUrl }, "Keep-alive pinger registered (HTTP + DB)");
-
-      cron.schedule("*/3 * * * *", async () => {
-        // 1. HTTP ping — keeps Replit container awake
-        try {
-          await fetch(keepAliveUrl);
-        } catch {
-          // silent
-        }
-        // 2. DB ping — keeps Neon endpoint awake
-        try {
-          await pool.query("SELECT 1");
-        } catch (dbErr: unknown) {
-          const msg = dbErr instanceof Error ? dbErr.message : String(dbErr);
-          logger.warn({ err: msg }, "DB keep-alive ping failed");
-        }
-      });
+  // ── Keep-alive: ping DB every 4 minutes to prevent Neon from suspending ──
+  // Note: to prevent Replit deployment from sleeping, use an EXTERNAL service
+  // like UptimeRobot (free) pointing to /api/healthz every 5 minutes.
+  // Self-pinging from within the process does NOT prevent Replit from sleeping.
+  const DB_PING_INTERVAL_MS = 4 * 60 * 1000; // 4 minutes
+  setInterval(async () => {
+    try {
+      await pool.query("SELECT 1");
+      logger.debug("DB keep-alive ping OK");
+    } catch (dbErr: unknown) {
+      const msg = dbErr instanceof Error ? dbErr.message : String(dbErr);
+      logger.warn({ err: msg }, "DB keep-alive ping failed");
     }
-  }
+  }, DB_PING_INTERVAL_MS);
 });
