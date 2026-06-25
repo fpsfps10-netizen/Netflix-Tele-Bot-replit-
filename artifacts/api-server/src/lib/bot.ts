@@ -46,7 +46,8 @@ type BotStep =
   | "searching"
   | "email" | "profile" | "date"
   | "sup_name" | "sup_account_select" | "sup_profile" | "sup_date"
-  | "sup_link_code" | "sup_link_account_select" | "sup_link_date";
+  | "sup_link_code" | "sup_link_account_select" | "sup_link_date"
+  | "sup_quicklink_account_select" | "sup_quicklink_date";
 
 const tempState: Record<
   number,
@@ -180,7 +181,8 @@ bot.start(async (ctx) => {
       `مرحباً <b>${supplier.name}</b>! أنت مورد في Mrnflix.\n\n` +
         `🔖 رمزك التعريفي: <code>${user?.code ?? "—"}</code>`,
       Markup.keyboard([
-        ["➕ إضافة زبون", "🔗 ربط زبون بحساب"],
+        ["📲 رابط تسجيل جديد", "➕ إضافة زبون"],
+        ["🔗 ربط زبون بحساب"],
         ["👥 زبائني", "💿 حساباتي (Netflix)"],
         ["📞 الدعم"],
       ]).resize(),
@@ -245,6 +247,34 @@ bot.hears("💿 حساباتي (Netflix)", async (ctx) => {
   });
 
   ctx.reply(`💿 حساباتك على Netflix (${accounts.length}):\n\n${lines.join("\n\n")}`);
+});
+
+// ─── Supplier: رابط تسجيل جديد (quick link — no name needed) ──────────────
+bot.hears("📲 رابط تسجيل جديد", async (ctx) => {
+  const supplier = await getSupplier(ctx.from.id);
+  if (!supplier) return;
+
+  const accounts = await db
+    .select()
+    .from(netflixAccountsTable)
+    .where(eq(netflixAccountsTable.supplierId, supplier.id));
+
+  if (accounts.length === 0) {
+    return ctx.reply("⚠️ لا يوجد حسابات Netflix مضافة لك.\nتواصل مع المشرف لإضافة حساباتك أولاً.");
+  }
+
+  tempState[ctx.from.id] = {
+    step: "sup_quicklink_account_select",
+    role: "supplier",
+    supplierId: supplier.id,
+  };
+
+  return ctx.reply(
+    "💿 اختر حساب Netflix للزبون الجديد:",
+    Markup.inlineKeyboard(
+      accounts.map((a) => [Markup.button.callback(a.email, `acc_${a.id}`)]),
+    ),
+  );
 });
 
 // ─── Supplier: إضافة زبون (offline — no Telegram) ──────────────────────────
@@ -489,6 +519,12 @@ bot.action(/acc_(.+)/, async (ctx) => {
     return ctx.reply("📅 أرسل تاريخ انتهاء الاشتراك (YYYY-MM-DD):");
   }
 
+  if (state.step === "sup_quicklink_account_select") {
+    state.step = "sup_quicklink_date";
+    await safeAnswer(ctx);
+    return ctx.reply("📅 أرسل تاريخ انتهاء الاشتراك (YYYY-MM-DD):\nمثال: 2026-06-01");
+  }
+
   safeAnswer(ctx);
 });
 
@@ -500,7 +536,7 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const KEYBOARD_BUTTONS = [
   "📋 حالتي", "🏠 طلب كود نيتفليكس", "📞 الدعم",
   "⚙️ إدارة المشتركين", "🔍 البحث عن زبون",
-  "➕ إضافة زبون", "🔗 ربط زبون بحساب", "👥 زبائني", "💿 حساباتي (Netflix)",
+  "📲 رابط تسجيل جديد", "➕ إضافة زبون", "🔗 ربط زبون بحساب", "👥 زبائني", "💿 حساباتي (Netflix)",
 ];
 
 // ─── Text handler ──────────────────────────────────────────────────────────
@@ -597,6 +633,45 @@ bot.on("text", async (ctx, next) => {
           `🔖 الرمز: <code>${updated?.code}</code>\n` +
           `💿 الحساب: <code>${account?.email ?? "—"}</code>\n` +
           `📅 الانتهاء: ${expiryDate}`,
+      );
+    }
+
+    // ── Supplier: quick link (no name — taken from Telegram on activation) ──
+    if (state.step === "sup_quicklink_date") {
+      const expiryDate = ctx.message.text.trim();
+      if (!DATE_RE.test(expiryDate)) {
+        return ctx.reply("❌ صيغة التاريخ غير صحيحة.\nأرسل التاريخ بهذا الشكل: YYYY-MM-DD\nمثال: 2026-06-01");
+      }
+
+      const [account] = await db
+        .select()
+        .from(netflixAccountsTable)
+        .where(eq(netflixAccountsTable.id, state.selectedAccountId!));
+
+      const code = await generateUniqueCode();
+      const tempId = Date.now();
+
+      await db.insert(subscribersTable).values({
+        id: tempId,
+        code,
+        name: "زبون جديد",
+        email: account?.email ?? "",
+        profileName: "",
+        expiryDate,
+        supplierId: state.supplierId,
+        netflixAccountId: state.selectedAccountId,
+      });
+
+      delete tempState[ctx.from.id];
+      const botUsername = ctx.botInfo.username;
+      const activationLink = `https://t.me/${botUsername}?start=${code}`;
+
+      return ctx.replyWithHTML(
+        `✅ <b>تم إنشاء رابط التسجيل!</b>\n\n` +
+          `💿 الحساب: <code>${account?.email ?? "—"}</code>\n` +
+          `📅 الانتهاء: ${expiryDate}\n\n` +
+          `🔗 <b>أرسل هذا الرابط للزبون:</b>\n${activationLink}\n\n` +
+          `عند ضغطه على الرابط سيُسجَّل تلقائياً باسمه من Telegram ويبدأ باستقبال أكواد Netflix.`,
       );
     }
 
