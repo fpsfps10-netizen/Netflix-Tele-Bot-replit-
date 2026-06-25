@@ -908,33 +908,44 @@ export async function sendCodeToUser(
     } catch (err: unknown) {
       logger.warn({ userId: user.id, err }, "Failed to send code to subscriber");
 
-      // If subscriber hasn't activated their Telegram yet, notify admins so no code is lost
-      const isChatNotFound =
+      // Notify admins on ANY delivery failure so no code is ever lost
+      const errMessage =
         typeof err === "object" &&
         err !== null &&
         "message" in err &&
-        typeof (err as { message: unknown }).message === "string" &&
-        (err as { message: string }).message.includes("chat not found");
+        typeof (err as { message: unknown }).message === "string"
+          ? (err as { message: string }).message
+          : "";
 
-      if (isChatNotFound) {
-        for (const adminId of ADMIN_IDS) {
-          try {
-            const codeOrLink = code
-              ? `🔢 الكود: <code>${code}</code>`
-              : `🔗 رابط الكود: ${tvLink}`;
-            await bot.telegram.sendMessage(
-              adminId,
-              `⚠️ <b>كود لم يصل للزبون!</b>\n\n` +
-                `👤 الزبون: <b>${user.name || String(user.id)}</b> [${user.code ?? "—"}]\n` +
-                `📧 الإيميل: <code>${user.email}</code>\n` +
-                `${codeOrLink}\n\n` +
-                `السبب: الزبون لم يفعّل حسابه بعد (لم يضغط رابط التفعيل).\n` +
-                `أرسل له الكود يدوياً أو أعطه رابط التفعيل.`,
-              { parse_mode: "HTML" },
-            );
-          } catch (adminErr) {
-            logger.warn({ adminId, adminErr }, "Failed to notify admin of undelivered code");
-          }
+      const isChatNotFound = errMessage.includes("chat not found");
+      const isBlocked =
+        errMessage.includes("bot was blocked") ||
+        errMessage.includes("user is deactivated") ||
+        errMessage.includes("blocked");
+
+      const reason = isChatNotFound
+        ? "الزبون لم يفعّل حسابه بعد (لم يضغط رابط التفعيل)."
+        : isBlocked
+          ? "الزبون قام بحظر البوت."
+          : "خطأ غير متوقع أثناء الإرسال.";
+
+      for (const adminId of ADMIN_IDS) {
+        try {
+          const codeOrLink = code
+            ? `🔢 الكود: <code>${code}</code>`
+            : `🔗 رابط الكود: ${tvLink}`;
+          await bot.telegram.sendMessage(
+            adminId,
+            `⚠️ <b>كود لم يصل للزبون!</b>\n\n` +
+              `👤 الزبون: <b>${user.name || String(user.id)}</b> [${user.code ?? "—"}]\n` +
+              `📧 الإيميل: <code>${user.email}</code>\n` +
+              `${codeOrLink}\n\n` +
+              `السبب: ${reason}\n` +
+              `أرسل له الكود يدوياً أو أعطه رابط التفعيل.`,
+            { parse_mode: "HTML" },
+          );
+        } catch (adminErr) {
+          logger.warn({ adminId, adminErr }, "Failed to notify admin of undelivered code");
         }
       }
     }
