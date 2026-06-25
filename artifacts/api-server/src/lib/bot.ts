@@ -48,7 +48,7 @@ type BotStep =
   | "sup_name" | "sup_account_select" | "sup_profile" | "sup_date"
   | "sup_link_code" | "sup_link_account_select" | "sup_link_date"
   | "sup_quicklink_account_select" | "sup_quicklink_date"
-  | "admin_quicklink_account_select" | "admin_quicklink_date";
+  | "admin_quicklink_email" | "admin_quicklink_date";
 
 const tempState: Record<
   number,
@@ -61,6 +61,7 @@ const tempState: Record<
     newSub?: { name?: string; profileName?: string };
     linkTargetCode?: string;
     linkTargetId?: number;
+    manualEmail?: string;
   }
 > = {};
 
@@ -256,17 +257,8 @@ bot.hears("📲 رابط تسجيل جديد", async (ctx) => {
   const userId = ctx.from.id;
 
   if (isAdmin(userId)) {
-    const accounts = await db.select().from(netflixAccountsTable);
-    if (accounts.length === 0) {
-      return ctx.reply("⚠️ لا يوجد حسابات Netflix مضافة في النظام بعد.");
-    }
-    tempState[userId] = { step: "admin_quicklink_account_select", role: "admin" };
-    return ctx.reply(
-      "💿 اختر حساب Netflix للزبون الجديد:",
-      Markup.inlineKeyboard(
-        accounts.map((a) => [Markup.button.callback(a.email, `qlAcc_${a.id}`)]),
-      ),
-    );
+    tempState[userId] = { step: "admin_quicklink_email", role: "admin" };
+    return ctx.reply("📧 أرسل إيميل Netflix للزبون الجديد:");
   }
 
   const supplier = await getSupplier(userId);
@@ -546,17 +538,6 @@ bot.action(/acc_(.+)/, async (ctx) => {
   safeAnswer(ctx);
 });
 
-// ─── Admin: quick link account selection ────────────────────────────────────
-bot.action(/qlAcc_(.+)/, async (ctx) => {
-  const accountId = Number(ctx.match[1]);
-  const state = tempState[ctx.from.id];
-  if (!state || state.role !== "admin" || state.step !== "admin_quicklink_account_select") return safeAnswer(ctx);
-  state.selectedAccountId = accountId;
-  state.step = "admin_quicklink_date";
-  await safeAnswer(ctx);
-  return ctx.reply("📅 أرسل تاريخ انتهاء الاشتراك (YYYY-MM-DD):\nمثال: 2026-06-01");
-});
-
 // ─── Helpers ───────────────────────────────────────────────────────────────
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -802,17 +783,24 @@ bot.on("text", async (ctx, next) => {
     );
   }
 
-  // ── Admin: quick link date ────────────────────────────────────────────────
+  // ── Admin: quick link — receive email ────────────────────────────────────
+  if (state.step === "admin_quicklink_email") {
+    const email = ctx.message.text.trim();
+    if (!EMAIL_RE.test(email)) {
+      return ctx.reply("❌ الإيميل غير صحيح.\nأرسل إيميلاً صحيحاً مثل: example@gmail.com");
+    }
+    tempState[ctx.from.id] = { ...state, step: "admin_quicklink_date", manualEmail: email };
+    return ctx.reply("📅 أرسل تاريخ انتهاء الاشتراك (YYYY-MM-DD):\nمثال: 2026-06-01");
+  }
+
+  // ── Admin: quick link — receive date & generate link ─────────────────────
   if (state.step === "admin_quicklink_date") {
     const expiryDate = ctx.message.text.trim();
     if (!DATE_RE.test(expiryDate)) {
       return ctx.reply("❌ صيغة التاريخ غير صحيحة.\nأرسل التاريخ بهذا الشكل: YYYY-MM-DD\nمثال: 2026-06-01");
     }
-    const [account] = await db
-      .select()
-      .from(netflixAccountsTable)
-      .where(eq(netflixAccountsTable.id, state.selectedAccountId!));
 
+    const email = state.manualEmail ?? "";
     const code = await generateUniqueCode();
     const tempId = Date.now();
 
@@ -820,10 +808,9 @@ bot.on("text", async (ctx, next) => {
       id: tempId,
       code,
       name: "زبون جديد",
-      email: account?.email ?? "",
+      email,
       profileName: "",
       expiryDate,
-      netflixAccountId: state.selectedAccountId,
     });
 
     delete tempState[ctx.from.id];
@@ -832,7 +819,7 @@ bot.on("text", async (ctx, next) => {
 
     return ctx.replyWithHTML(
       `✅ <b>تم إنشاء رابط التسجيل!</b>\n\n` +
-        `💿 الحساب: <code>${account?.email ?? "—"}</code>\n` +
+        `📧 الإيميل: <code>${email}</code>\n` +
         `📅 الانتهاء: ${expiryDate}\n\n` +
         `🔗 <b>أرسل هذا الرابط للزبون:</b>\n${activationLink}\n\n` +
         `عند ضغطه على الرابط سيُسجَّل تلقائياً باسمه من Telegram ويبدأ باستقبال أكواد Netflix.`,
