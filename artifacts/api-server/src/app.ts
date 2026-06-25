@@ -44,7 +44,7 @@ if (process.env.NODE_ENV === "production") {
   if (fs.existsSync(dashboardDist)) {
     app.use(express.static(dashboardDist));
     // Fallback: serve index.html for all non-API routes (SPA routing)
-    app.get("*", (_req, res) => {
+    app.get("/{*splat}", (_req, res) => {
       res.sendFile(path.join(dashboardDist, "index.html"));
     });
     logger.info({ dashboardDist }, "Serving admin dashboard as static files");
