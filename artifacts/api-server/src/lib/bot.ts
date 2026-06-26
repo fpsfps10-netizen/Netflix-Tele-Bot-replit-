@@ -70,10 +70,12 @@ function isAdmin(id: number) {
 }
 
 async function getSupplier(telegramId: number) {
-  const [sup] = await db
-    .select()
-    .from(suppliersTable)
-    .where(eq(suppliersTable.telegramId, telegramId));
+  const [sup] = await withDbRetry(() =>
+    db
+      .select()
+      .from(suppliersTable)
+      .where(eq(suppliersTable.telegramId, telegramId)),
+  );
   return sup ?? null;
 }
 
@@ -208,23 +210,27 @@ bot.hears("💿 حساباتي (Netflix)", async (ctx) => {
   const supplier = await getSupplier(ctx.from.id);
   if (!supplier) return;
 
-  const accounts = await db
-    .select()
-    .from(netflixAccountsTable)
-    .where(eq(netflixAccountsTable.supplierId, supplier.id));
+  const accounts = await withDbRetry(() =>
+    db
+      .select()
+      .from(netflixAccountsTable)
+      .where(eq(netflixAccountsTable.supplierId, supplier.id)),
+  );
 
   if (accounts.length === 0) {
     return ctx.reply("ℹ️ لا يوجد حسابات Netflix مضافة لحسابك بعد.\nتواصل مع المشرف لإضافة حساباتك.");
   }
 
-  const countRows = await db
-    .select({
-      netflixAccountId: subscribersTable.netflixAccountId,
-      total: count(subscribersTable.id),
-    })
-    .from(subscribersTable)
-    .where(eq(subscribersTable.supplierId, supplier.id))
-    .groupBy(subscribersTable.netflixAccountId);
+  const countRows = await withDbRetry(() =>
+    db
+      .select({
+        netflixAccountId: subscribersTable.netflixAccountId,
+        total: count(subscribersTable.id),
+      })
+      .from(subscribersTable)
+      .where(eq(subscribersTable.supplierId, supplier.id))
+      .groupBy(subscribersTable.netflixAccountId),
+  );
 
   const countMap = new Map(countRows.map((r) => [r.netflixAccountId, r.total]));
 
@@ -264,10 +270,12 @@ bot.hears("📲 رابط تسجيل جديد", async (ctx) => {
   const supplier = await getSupplier(userId);
   if (!supplier) return;
 
-  const accounts = await db
-    .select()
-    .from(netflixAccountsTable)
-    .where(eq(netflixAccountsTable.supplierId, supplier.id));
+  const accounts = await withDbRetry(() =>
+    db
+      .select()
+      .from(netflixAccountsTable)
+      .where(eq(netflixAccountsTable.supplierId, supplier.id)),
+  );
 
   if (accounts.length === 0) {
     return ctx.reply("⚠️ لا يوجد حسابات Netflix مضافة لك.\nتواصل مع المشرف لإضافة حساباتك أولاً.");
@@ -292,10 +300,12 @@ bot.hears("➕ إضافة زبون", async (ctx) => {
   const supplier = await getSupplier(ctx.from.id);
   if (!supplier) return;
 
-  const accounts = await db
-    .select()
-    .from(netflixAccountsTable)
-    .where(eq(netflixAccountsTable.supplierId, supplier.id));
+  const accounts = await withDbRetry(() =>
+    db
+      .select()
+      .from(netflixAccountsTable)
+      .where(eq(netflixAccountsTable.supplierId, supplier.id)),
+  );
 
   if (accounts.length === 0) {
     return ctx.reply("⚠️ لا يوجد حسابات Netflix مضافة لك.\nتواصل مع المشرف لإضافة حساباتك أولاً.");
@@ -315,10 +325,12 @@ bot.hears("🔗 ربط زبون بحساب", async (ctx) => {
   const supplier = await getSupplier(ctx.from.id);
   if (!supplier) return;
 
-  const accounts = await db
-    .select()
-    .from(netflixAccountsTable)
-    .where(eq(netflixAccountsTable.supplierId, supplier.id));
+  const accounts = await withDbRetry(() =>
+    db
+      .select()
+      .from(netflixAccountsTable)
+      .where(eq(netflixAccountsTable.supplierId, supplier.id)),
+  );
 
   if (accounts.length === 0) {
     return ctx.reply("⚠️ لا يوجد حسابات Netflix مضافة لك.\nتواصل مع المشرف لإضافة حساباتك أولاً.");
@@ -358,10 +370,12 @@ bot.hears("👥 زبائني", async (ctx) => {
     return ctx.reply("ℹ️ لا يوجد زبائن مسجّلون لحسابك بعد.");
   }
 
-  const accounts = await db
-    .select()
-    .from(netflixAccountsTable)
-    .where(eq(netflixAccountsTable.supplierId, supplier.id));
+  const accounts = await withDbRetry(() =>
+    db
+      .select()
+      .from(netflixAccountsTable)
+      .where(eq(netflixAccountsTable.supplierId, supplier.id)),
+  );
   const accountMap = new Map(accounts.map((a) => [a.id, a.email]));
 
   const today = new Date();

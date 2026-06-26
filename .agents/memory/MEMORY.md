@@ -1,0 +1,2 @@
+- [Neon connection stability](neon-connection-stability.md) — pool needs idleTimeoutMillis>0 + pool.on('error') + broad withDbRetry, or Neon 57P01 terminations crash the bot & flake queries.
+- [Dev vs prod databases](dev-vs-prod-db.md) — dev and published app use SEPARATE databases; debug user-reported prod issues against the production DB/API, not dev.
