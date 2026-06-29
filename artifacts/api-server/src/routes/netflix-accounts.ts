@@ -53,7 +53,7 @@ router.get("/netflix-accounts/:id", async (req, res) => {
     .from(subscribersTable)
     .where(eq(subscribersTable.netflixAccountId, id));
 
-  res.json({ ...account, subscribers });
+  return res.json({ ...account, subscribers });
 });
 
 // Create Netflix account
@@ -66,7 +66,7 @@ router.post("/netflix-accounts", async (req, res) => {
     .insert(netflixAccountsTable)
     .values(parsed.data)
     .returning();
-  res.status(201).json(created);
+  return res.status(201).json(created);
 });
 
 // Update Netflix account
@@ -82,7 +82,7 @@ router.patch("/netflix-accounts/:id", async (req, res) => {
     .where(eq(netflixAccountsTable.id, id))
     .returning();
   if (!updated) return res.status(404).json({ error: "Not found" });
-  res.json(updated);
+  return res.json(updated);
 });
 
 // Delete Netflix account

@@ -46,7 +46,7 @@ router.get("/subscribers/:id", async (req, res) => {
     .leftJoin(netflixAccountsTable, eq(subscribersTable.netflixAccountId, netflixAccountsTable.id))
     .where(eq(subscribersTable.id, id));
   if (!user) return res.status(404).json({ error: "Not found" });
-  res.json(user);
+  return res.json(user);
 });
 
 router.patch("/subscribers/:id", async (req, res) => {
@@ -61,7 +61,7 @@ router.patch("/subscribers/:id", async (req, res) => {
     .where(eq(subscribersTable.id, id))
     .returning();
   if (!updated) return res.status(404).json({ error: "Not found" });
-  res.json(updated);
+  return res.json(updated);
 });
 
 router.delete("/subscribers/:id", async (req, res) => {

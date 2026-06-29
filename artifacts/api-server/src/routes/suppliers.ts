@@ -79,7 +79,7 @@ router.get("/suppliers/:id", async (req, res) => {
     .from(subscribersTable)
     .where(eq(subscribersTable.supplierId, id));
 
-  res.json({ ...supplier, netflixAccounts, subscribers });
+  return res.json({ ...supplier, netflixAccounts, subscribers });
 });
 
 // Create supplier
@@ -89,7 +89,7 @@ router.post("/suppliers", async (req, res) => {
     return res.status(400).json({ error: parsed.error.flatten() });
   }
   const [created] = await db.insert(suppliersTable).values(parsed.data).returning();
-  res.status(201).json(created);
+  return res.status(201).json(created);
 });
 
 // Update supplier
@@ -105,7 +105,7 @@ router.patch("/suppliers/:id", async (req, res) => {
     .where(eq(suppliersTable.id, id))
     .returning();
   if (!updated) return res.status(404).json({ error: "Not found" });
-  res.json(updated);
+  return res.json(updated);
 });
 
 // Delete supplier
@@ -136,7 +136,7 @@ router.post("/suppliers/promote/:subscriberId", async (req, res) => {
     .set({ supplierId: supplier.id, updatedAt: new Date() })
     .where(eq(subscribersTable.id, subscriberId));
 
-  res.status(201).json(supplier);
+  return res.status(201).json(supplier);
 });
 
 export default router;

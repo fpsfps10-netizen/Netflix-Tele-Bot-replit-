@@ -1,4 +1,4 @@
-import { Telegraf, Markup } from "telegraf";
+import { Telegraf, Markup, Context } from "telegraf";
 import { db, withDbRetry } from "@workspace/db";
 import { subscribersTable, suppliersTable, netflixAccountsTable } from "@workspace/db";
 import { eq, ilike, or, count, ne } from "drizzle-orm";
@@ -23,7 +23,7 @@ async function generateUniqueCode(): Promise<string> {
 }
 
 /** Safe answerCbQuery — never throws */
-async function safeAnswer(ctx: Parameters<typeof bot.action>[1] extends (ctx: infer C) => unknown ? C : never, text?: string) {
+async function safeAnswer(ctx: Context, text?: string) {
   try { await ctx.answerCbQuery(text); } catch { /* ignore */ }
 }
 
@@ -194,7 +194,7 @@ bot.start(async (ctx) => {
     );
   }
 
-  ctx.replyWithHTML(
+  return ctx.replyWithHTML(
     `مرحباً بك في <b>Mrnflix</b> 👋\n\n` +
       `🔖 رمزك التعريفي: <code>${user?.code ?? "—"}</code>\n\n` +
       `أعطِ هذا الرمز للمورد حتى يربط حسابك.`,
@@ -255,7 +255,7 @@ bot.hears("💿 حساباتي (Netflix)", async (ctx) => {
     return `• ${acc.email}\n  ${subsLine}${expiryLine}`;
   });
 
-  ctx.reply(`💿 حساباتك على Netflix (${accounts.length}):\n\n${lines.join("\n\n")}`);
+  return ctx.reply(`💿 حساباتك على Netflix (${accounts.length}):\n\n${lines.join("\n\n")}`);
 });
 
 // ─── رابط تسجيل جديد (admin + supplier) ───────────────────────────────────
@@ -317,7 +317,7 @@ bot.hears("➕ إضافة زبون", async (ctx) => {
     supplierId: supplier.id,
     newSub: {},
   };
-  ctx.reply("📝 أرسل اسم الزبون الجديد:");
+  return ctx.reply("📝 أرسل اسم الزبون الجديد:");
 });
 
 // ─── Supplier: ربط زبون بحساب (existing Telegram user) ────────────────────
@@ -342,7 +342,7 @@ bot.hears("🔗 ربط زبون بحساب", async (ctx) => {
     supplierId: supplier.id,
   };
 
-  ctx.replyWithHTML(
+  return ctx.replyWithHTML(
     `🔗 <b>ربط زبون بحساب Netflix</b>\n\n` +
       `الزبون يجب أن يكون قد فتح البوت أولاً وحصل على رمزه.\n\n` +
       `📝 أرسل رمز الزبون (مثال: <code>MRN-AB4F</code>):`,
@@ -392,7 +392,7 @@ bot.hears("👥 زبائني", async (ctx) => {
     return `• ${codePart}${s.name} | ${s.profileName ?? "—"}\n  ${accountEmail} — ${status}`;
   });
 
-  ctx.reply(`👥 زبائنك (${subs.length}):\n\n${lines.join("\n\n")}`);
+  return ctx.reply(`👥 زبائنك (${subs.length}):\n\n${lines.join("\n\n")}`);
 });
 
 // ─── Admin: إدارة المشتركين ────────────────────────────────────────────────
@@ -446,7 +446,7 @@ bot.hears("📋 حالتي", async (ctx) => {
     : diff === 0 ? "⚠️ <b>ينتهي اليوم</b>"
     : `✅ متبقي <b>${diff} يوم</b>`;
 
-  ctx.replyWithHTML(
+  return ctx.replyWithHTML(
     `👤 الاسم: ${user.name}\n` +
       `🔖 رمزك: <code>${user.code ?? "—"}</code>\n` +
       `👤 البروفايل: <b>${user.profileName ?? "—"}</b>\n` +
@@ -478,7 +478,7 @@ bot.hears("🏠 طلب كود نيتفليكس", async (ctx) => {
       ]),
     );
   }
-  ctx.reply(
+  return ctx.reply(
     `✅ اشتراكك نشط — متبقي حتى ${user.expiryDate}.\n\nسيصلك كود Netflix تلقائياً عبر هذا البوت عند طلبه.`,
   );
 });
@@ -1002,6 +1002,7 @@ export async function sendCodeToUser(
             `📩 <b>وصل كود Netflix لحسابك</b>\n📧 الحساب: <code>${email}</code>\n🔢 الكود: <code>${code}</code>`,
             { parse_mode: "HTML" },
           );
+          notifiedChatIds.add(supplier.telegramId);
         } else if (tvLink) {
           await bot.telegram.sendMessage(
             supplier.telegramId,
@@ -1013,6 +1014,7 @@ export async function sendCodeToUser(
               },
             },
           );
+          notifiedChatIds.add(supplier.telegramId);
         }
       } catch (err) {
         logger.warn(

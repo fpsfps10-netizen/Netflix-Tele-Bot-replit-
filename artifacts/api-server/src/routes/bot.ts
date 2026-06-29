@@ -66,7 +66,7 @@ router.post("/bot/webhook", async (req, res) => {
   } catch (e) {
     req.log.error({ err: e }, "Bot webhook error");
   }
-  res.status(200).send("OK");
+  return res.status(200).send("OK");
 });
 
 export default router;
