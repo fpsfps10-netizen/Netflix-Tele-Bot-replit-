@@ -64,30 +64,54 @@ app.listen(port, async (err) => {
       logger.error("No domain found in REPLIT_DOMAINS — bot will not receive updates");
     }
   } else {
-    // ── DEVELOPMENT: use polling so we don't overwrite the production webhook
-    logger.info("Development mode — starting bot in polling mode (production webhook is untouched)");
-    try {
-      await bot.launch();
-      logger.info("Bot polling started");
-    } catch (err) {
-      logger.error({ err }, "Bot polling launch failed");
+    // ── DEVELOPMENT ───────────────────────────────────────────────────────
+    // DO NOT poll by default. bot.launch() (long polling) calls deleteWebhook
+    // and consumes ALL Telegram updates for the shared bot token — this HIJACKS
+    // the live production bot, routing real customers into the dev database
+    // while Netflix code emails (sent to the prod webhook) can't find them.
+    // Only opt in explicitly (e.g. when production is intentionally offline and
+    // you accept that dev will take over the bot).
+    if (process.env.ENABLE_DEV_BOT_POLLING === "true") {
+      logger.warn(
+        "ENABLE_DEV_BOT_POLLING=true — starting dev polling. This DELETES the " +
+          "production webhook and hijacks the live bot until production redeploys.",
+      );
+      try {
+        await bot.launch();
+        logger.info("Bot polling started (development)");
+      } catch (err) {
+        logger.error({ err }, "Bot polling launch failed");
+      }
+    } else {
+      logger.info(
+        "Development mode — bot polling DISABLED so the production webhook is " +
+          "left intact. Set ENABLE_DEV_BOT_POLLING=true only if you intend to " +
+          "take over the live bot for local testing.",
+      );
     }
   }
 
   // ── Cron jobs ─────────────────────────────────────────────────────────
-  cron.schedule("0 10 * * *", async () => {
-    logger.info("Running daily expiry check");
-    await checkExpiryAndNotify().catch((err) =>
-      logger.error({ err }, "Expiry check failed"),
-    );
-  });
+  // PRODUCTION ONLY. These send real Telegram messages (expiry warnings, admin
+  // digest) using the shared bot token. Running them in dev would push messages
+  // to real customers/admins built from dev data. Keep them off outside prod.
+  if (isProduction) {
+    cron.schedule("0 10 * * *", async () => {
+      logger.info("Running daily expiry check");
+      await checkExpiryAndNotify().catch((err) =>
+        logger.error({ err }, "Expiry check failed"),
+      );
+    });
 
-  cron.schedule("30 10 * * *", async () => {
-    logger.info("Running admin digest");
-    await sendAdminDigest().catch((err) =>
-      logger.error({ err }, "Admin digest failed"),
-    );
-  });
+    cron.schedule("30 10 * * *", async () => {
+      logger.info("Running admin digest");
+      await sendAdminDigest().catch((err) =>
+        logger.error({ err }, "Admin digest failed"),
+      );
+    });
+  } else {
+    logger.info("Development mode — cron jobs disabled (no live Telegram side effects)");
+  }
 
   // ── Keep-alive: ping DB every 4 minutes to prevent Neon from suspending ──
   // Note: to prevent Replit deployment from sleeping, use an EXTERNAL service
