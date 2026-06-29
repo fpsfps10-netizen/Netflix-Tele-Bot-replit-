@@ -888,6 +888,10 @@ export async function sendCodeToUser(
   const today = new Date();
   today.setHours(0, 0, 0, 0);
 
+  // Track chat IDs already messaged so a person who is both subscriber and
+  // supplier on the same account doesn't get the code twice.
+  const notifiedChatIds = new Set<number>();
+
   for (const user of users) {
     if (!user.expiryDate) {
       logger.info({ userId: user.id }, "Skipping unactivated subscriber");
@@ -907,6 +911,7 @@ export async function sendCodeToUser(
           `📩 <b>وصلك كود Netflix!</b>\n🔢 الكود: <code>${code}</code>`,
           { parse_mode: "HTML" },
         );
+        notifiedChatIds.add(user.id);
       } else if (tvLink) {
         await bot.telegram.sendMessage(
           user.id,
@@ -918,6 +923,7 @@ export async function sendCodeToUser(
             },
           },
         );
+        notifiedChatIds.add(user.id);
       }
     } catch (err: unknown) {
       logger.warn({ userId: user.id, err }, "Failed to send code to subscriber");
@@ -963,6 +969,60 @@ export async function sendCodeToUser(
         }
       }
     }
+  }
+
+  // ── Also notify the supplier(s) who own the Netflix account for this email ──
+  try {
+    const accounts = await withDbRetry(() =>
+      db
+        .select()
+        .from(netflixAccountsTable)
+        .where(eq(netflixAccountsTable.email, email)),
+    );
+
+    const supplierIds = [
+      ...new Set(
+        accounts
+          .map((a) => a.supplierId)
+          .filter((id): id is number => id != null),
+      ),
+    ];
+
+    for (const supplierId of supplierIds) {
+      const [supplier] = await withDbRetry(() =>
+        db.select().from(suppliersTable).where(eq(suppliersTable.id, supplierId)),
+      );
+      if (!supplier?.telegramId) continue;
+      if (notifiedChatIds.has(supplier.telegramId)) continue;
+
+      try {
+        if (code) {
+          await bot.telegram.sendMessage(
+            supplier.telegramId,
+            `📩 <b>وصل كود Netflix لحسابك</b>\n📧 الحساب: <code>${email}</code>\n🔢 الكود: <code>${code}</code>`,
+            { parse_mode: "HTML" },
+          );
+        } else if (tvLink) {
+          await bot.telegram.sendMessage(
+            supplier.telegramId,
+            `🔑 <b>وصل طلب كود Netflix لحسابك</b>\n📧 الحساب: <code>${email}</code>\n\nاضغط على الزر للحصول على الكود:`,
+            {
+              parse_mode: "HTML",
+              reply_markup: {
+                inline_keyboard: [[{ text: "🎬 احصل على الكود", url: tvLink }]],
+              },
+            },
+          );
+        }
+      } catch (err) {
+        logger.warn(
+          { supplierId, err },
+          "Failed to send code to supplier",
+        );
+      }
+    }
+  } catch (err) {
+    logger.warn({ email, err }, "Failed to notify suppliers of code");
   }
 }
 
