@@ -1,7 +1,7 @@
 import { Telegraf, Markup, Context } from "telegraf";
 import { db, withDbRetry } from "@workspace/db";
 import { subscribersTable, suppliersTable, netflixAccountsTable } from "@workspace/db";
-import { eq, ilike, or, count, ne } from "drizzle-orm";
+import { eq, ilike, or, count, ne, desc } from "drizzle-orm";
 import { logger } from "./logger.js";
 
 const WHATSAPP_LINK = "https://wa.me/213555862000";
@@ -402,8 +402,8 @@ bot.hears("⚙️ إدارة المشتركين", async (ctx) => {
   const users = await db
     .select()
     .from(subscribersTable)
-    .limit(15)
-    .orderBy(subscribersTable.createdAt);
+    .limit(30)
+    .orderBy(desc(subscribersTable.createdAt));
   const list = users.map((u) => [
     Markup.button.callback(
       `${u.code ? `[${u.code}] ` : ""}${u.name || String(u.id)}`,
