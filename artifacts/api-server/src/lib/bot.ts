@@ -5,6 +5,7 @@ import { eq, ilike, or, count, ne, desc } from "drizzle-orm";
 import { logger } from "./logger.js";
 
 const WHATSAPP_LINK = "https://wa.me/213555862000";
+const DASHBOARD_URL = "https://netflix-tele-bot--fpsfps10.replit.app";
 
 /** Generate a unique subscriber code like MRN-4F2K */
 async function generateUniqueCode(): Promise<string> {
@@ -176,7 +177,7 @@ bot.start(async (ctx) => {
         ["📋 حالتي", "🏠 طلب كود نيتفليكس"],
         ["📞 الدعم"],
         ["⚙️ إدارة المشتركين", "🔍 البحث عن زبون"],
-        ["📲 رابط تسجيل جديد"],
+        ["📲 رابط تسجيل جديد", "🖥️ لوحة التحكم"],
       ]).resize(),
     );
   }
@@ -419,6 +420,15 @@ bot.hears("🔍 البحث عن زبون", (ctx) => {
   ctx.reply("🔎 أرسل اسم الزبون أو رمزه (مثال: MRN-XXXX):");
 });
 
+// ─── Admin: لوحة التحكم (dashboard link) ───────────────────────────────────
+bot.hears("🖥️ لوحة التحكم", (ctx) => {
+  if (!isAdmin(ctx.from.id)) return;
+  return ctx.reply(
+    "🖥️ اضغط على الزر لفتح لوحة التحكم:",
+    Markup.inlineKeyboard([[Markup.button.url("🖥️ فتح لوحة التحكم", DASHBOARD_URL)]]),
+  );
+});
+
 // ─── المشترك: حالتي ────────────────────────────────────────────────────────
 bot.hears("📋 حالتي", async (ctx) => {
   delete tempState[ctx.from.id];
@@ -559,7 +569,7 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 // Keyboard button texts — if user presses these during a flow, cancel the flow
 const KEYBOARD_BUTTONS = [
   "📋 حالتي", "🏠 طلب كود نيتفليكس", "📞 الدعم",
-  "⚙️ إدارة المشتركين", "🔍 البحث عن زبون",
+  "⚙️ إدارة المشتركين", "🔍 البحث عن زبون", "🖥️ لوحة التحكم",
   "📲 رابط تسجيل جديد", "➕ إضافة زبون", "🔗 ربط زبون بحساب", "👥 زبائني", "💿 حساباتي (Netflix)",
 ];
 
