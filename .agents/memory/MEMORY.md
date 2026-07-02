@@ -1,3 +1,4 @@
 - [Neon connection stability](neon-connection-stability.md) — pool needs idleTimeoutMillis>0 + pool.on('error') + broad withDbRetry, or Neon 57P01 terminations crash the bot & flake queries.
 - [Dev vs prod databases](dev-vs-prod-db.md) — dev and published app use SEPARATE databases; debug user-reported prod issues against the production DB/API, not dev.
 - [Dev bot polling hijacks webhook](bot-polling-hijacks-webhook.md) — dev bot.launch() deletes the prod webhook & steals all customer traffic into the dev DB; polling is opt-in via ENABLE_DEV_BOT_POLLING only.
+- [Netflix code delivery flow](netflix-code-flow.md) — bot cannot request codes; they must be triggered on the Netflix device, and email matching only works after subscriber is linked.

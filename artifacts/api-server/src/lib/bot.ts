@@ -488,8 +488,12 @@ bot.hears("🏠 طلب كود نيتفليكس", async (ctx) => {
       ]),
     );
   }
-  return ctx.reply(
-    `✅ اشتراكك نشط — متبقي حتى ${user.expiryDate}.\n\nسيصلك كود Netflix تلقائياً عبر هذا البوت عند طلبه.`,
+  return ctx.replyWithHTML(
+    `✅ اشتراكك نشط — متبقي حتى ${user.expiryDate}.\n\n` +
+      `📺 <b>كيف تحصل على الكود؟</b>\n` +
+      `1️⃣ افتح Netflix على التلفزيون أو الجهاز.\n` +
+      `2️⃣ عند طلب التحقق اختر <b>"إرسال رمز"</b> (أو "أنا أسافر").\n` +
+      `3️⃣ خلال ثوانٍ سيصلك الكود هنا في البوت تلقائياً. 📩`,
   );
 });
 
@@ -935,6 +939,10 @@ export async function sendCodeToUser(
         );
         notifiedChatIds.add(user.id);
       }
+      logger.info(
+        { userId: user.id, email, hasCode: !!code, hasLink: !!tvLink },
+        "Code delivered to subscriber",
+      );
     } catch (err: unknown) {
       logger.warn({ userId: user.id, err }, "Failed to send code to subscriber");
 
@@ -1026,6 +1034,10 @@ export async function sendCodeToUser(
           );
           notifiedChatIds.add(supplier.telegramId);
         }
+        logger.info(
+          { supplierId, email, hasCode: !!code, hasLink: !!tvLink },
+          "Code delivered to supplier",
+        );
       } catch (err) {
         logger.warn(
           { supplierId, err },
