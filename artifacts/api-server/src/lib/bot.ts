@@ -80,6 +80,68 @@ async function getSupplier(telegramId: number) {
   return sup ?? null;
 }
 
+// ─── Activation by subscriber code (deep link OR plain text message) ────────
+// Returns true if the subscriber was activated and a confirmation was sent.
+async function activateByCode(ctx: Context, payload: string): Promise<boolean> {
+  const userId = ctx.from!.id;
+  const firstName = ctx.from!.first_name;
+
+  const [pending] = await db
+    .select()
+    .from(subscribersTable)
+    .where(eq(subscribersTable.code, payload));
+
+  if (!pending || pending.id === userId) return false;
+
+  // Check if this Telegram user already has a row
+  const [alreadyExists] = await db
+    .select()
+    .from(subscribersTable)
+    .where(eq(subscribersTable.id, userId));
+
+  if (alreadyExists) {
+    // Merge: copy pending subscription data into the existing row, then delete pending
+    await db
+      .update(subscribersTable)
+      .set({
+        email: pending.email || alreadyExists.email,
+        profileName: pending.profileName || alreadyExists.profileName,
+        expiryDate: pending.expiryDate || alreadyExists.expiryDate,
+        supplierId: pending.supplierId ?? alreadyExists.supplierId,
+        netflixAccountId: pending.netflixAccountId ?? alreadyExists.netflixAccountId,
+        updatedAt: new Date(),
+      })
+      .where(eq(subscribersTable.id, userId));
+    await db
+      .delete(subscribersTable)
+      .where(eq(subscribersTable.code, payload));
+  } else {
+    // Update the pending (offline) subscriber's ID to the real Telegram ID
+    await db
+      .update(subscribersTable)
+      .set({ id: userId, name: firstName ?? pending.name, updatedAt: new Date() })
+      .where(eq(subscribersTable.code, payload));
+  }
+
+  const [activated] = await db
+    .select()
+    .from(subscribersTable)
+    .where(eq(subscribersTable.id, userId));
+
+  await ctx.replyWithHTML(
+    `🎉 <b>تم تفعيل اشتراكك بنجاح!</b>\n\n` +
+      `👤 الاسم: <b>${activated?.name ?? firstName}</b>\n` +
+      `🔖 رمزك: <code>${activated?.code ?? payload}</code>\n` +
+      `📅 الانتهاء: ${activated?.expiryDate ?? "—"}\n\n` +
+      `ستصلك أكواد Netflix تلقائياً هنا.`,
+    Markup.keyboard([
+      ["📋 حالتي", "🏠 طلب كود نيتفليكس"],
+      ["📞 الدعم"],
+    ]).resize(),
+  );
+  return true;
+}
+
 // ─── /start ────────────────────────────────────────────────────────────────
 bot.start(async (ctx) => {
   const userId = ctx.from.id;
@@ -87,59 +149,7 @@ bot.start(async (ctx) => {
 
   // ── Activation via deep link (supplier added subscriber offline) ──────────
   if (payload && /^MRN-[A-Z0-9]{4,6}$/.test(payload)) {
-    const [pending] = await db
-      .select()
-      .from(subscribersTable)
-      .where(eq(subscribersTable.code, payload));
-
-    if (pending && pending.id !== userId) {
-      // Check if this Telegram user already has a row
-      const [alreadyExists] = await db
-        .select()
-        .from(subscribersTable)
-        .where(eq(subscribersTable.id, userId));
-
-      if (alreadyExists) {
-        // Merge: copy pending subscription data into the existing row, then delete pending
-        await db
-          .update(subscribersTable)
-          .set({
-            email: pending.email || alreadyExists.email,
-            profileName: pending.profileName || alreadyExists.profileName,
-            expiryDate: pending.expiryDate || alreadyExists.expiryDate,
-            supplierId: pending.supplierId ?? alreadyExists.supplierId,
-            netflixAccountId: pending.netflixAccountId ?? alreadyExists.netflixAccountId,
-            updatedAt: new Date(),
-          })
-          .where(eq(subscribersTable.id, userId));
-        await db
-          .delete(subscribersTable)
-          .where(eq(subscribersTable.code, payload));
-      } else {
-        // Update the pending (offline) subscriber's ID to the real Telegram ID
-        await db
-          .update(subscribersTable)
-          .set({ id: userId, name: ctx.from.first_name ?? pending.name, updatedAt: new Date() })
-          .where(eq(subscribersTable.code, payload));
-      }
-
-      const [activated] = await db
-        .select()
-        .from(subscribersTable)
-        .where(eq(subscribersTable.id, userId));
-
-      return ctx.replyWithHTML(
-        `🎉 <b>تم تفعيل اشتراكك بنجاح!</b>\n\n` +
-          `👤 الاسم: <b>${activated?.name ?? ctx.from.first_name}</b>\n` +
-          `🔖 رمزك: <code>${activated?.code ?? payload}</code>\n` +
-          `📅 الانتهاء: ${activated?.expiryDate ?? "—"}\n\n` +
-          `ستصلك أكواد Netflix تلقائياً هنا.`,
-        Markup.keyboard([
-          ["📋 حالتي", "🏠 طلب كود نيتفليكس"],
-          ["📞 الدعم"],
-        ]).resize(),
-      );
-    }
+    if (await activateByCode(ctx, payload)) return;
   }
 
   // ── Normal /start ─────────────────────────────────────────────────────────
@@ -497,6 +507,22 @@ bot.hears("🏠 طلب كود نيتفليكس", async (ctx) => {
   );
 });
 
+// ─── Activation fallback: user sends MRN code as a plain message ───────────
+// (For customers whose network blocks the t.me website — they open Telegram,
+//  search for the bot, and just send their code.)
+bot.hears(/^\s*MRN-[A-Z0-9]{4,6}\s*$/i, async (ctx, next) => {
+  // If the user is in the middle of a flow (e.g. admin search), let it handle the text
+  if (tempState[ctx.from.id]) return next();
+
+  const payload = ctx.message.text.trim().toUpperCase();
+  const activated = await activateByCode(ctx, payload);
+  if (!activated) {
+    return ctx.reply(
+      "ℹ️ هذا الرمز غير صالح أو تم تفعيله من قبل.\nتأكد من الرمز أو تواصل مع المورد.",
+    );
+  }
+});
+
 // ─── الدعم → WhatsApp ──────────────────────────────────────────────────────
 bot.hears("📞 الدعم", (ctx) =>
   ctx.reply(
@@ -709,7 +735,8 @@ bot.on("text", async (ctx, next) => {
           `💿 الحساب: <code>${account?.email ?? "—"}</code>\n` +
           `📅 الانتهاء: ${expiryDate}\n\n` +
           `🔗 <b>أرسل هذا الرابط للزبون:</b>\n${activationLink}\n\n` +
-          `عند ضغطه على الرابط سيُسجَّل تلقائياً باسمه من Telegram ويبدأ باستقبال أكواد Netflix.`,
+          `عند ضغطه على الرابط سيُسجَّل تلقائياً باسمه من Telegram ويبدأ باستقبال أكواد Netflix.\n\n` +
+          `⚠️ <b>إذا لم يفتح الرابط عنده:</b> يفتح Telegram ويبحث عن <b>@${botUsername}</b> ثم يرسل الرمز <code>${code}</code> كرسالة عادية.`,
       );
     }
 
@@ -776,7 +803,8 @@ bot.on("text", async (ctx, next) => {
           `👤 البروفايل: ${profileName}\n` +
           `📅 الانتهاء: ${expiryDate}\n\n` +
           `🔗 <b>رابط التفعيل — أرسله للزبون:</b>\n${activationLink}\n\n` +
-          `عند ضغطه على الرابط سيُفعَّل حسابه ويبدأ باستقبال أكواد Netflix تلقائياً.`,
+          `عند ضغطه على الرابط سيُفعَّل حسابه ويبدأ باستقبال أكواد Netflix تلقائياً.\n\n` +
+          `⚠️ <b>إذا لم يفتح الرابط عنده:</b> يفتح Telegram ويبحث عن <b>@${botUsername}</b> ثم يرسل الرمز <code>${code}</code> كرسالة عادية.`,
       );
     }
     return next();
@@ -850,7 +878,8 @@ bot.on("text", async (ctx, next) => {
         `📧 الإيميل: <code>${email}</code>\n` +
         `📅 الانتهاء: ${expiryDate}\n\n` +
         `🔗 <b>أرسل هذا الرابط للزبون:</b>\n${activationLink}\n\n` +
-        `عند ضغطه على الرابط سيُسجَّل تلقائياً باسمه من Telegram ويبدأ باستقبال أكواد Netflix.`,
+        `عند ضغطه على الرابط سيُسجَّل تلقائياً باسمه من Telegram ويبدأ باستقبال أكواد Netflix.\n\n` +
+        `⚠️ <b>إذا لم يفتح الرابط عنده:</b> يفتح Telegram ويبحث عن <b>@${botUsername}</b> ثم يرسل الرمز <code>${code}</code> كرسالة عادية.`,
     );
   }
 
