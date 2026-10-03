@@ -22,9 +22,17 @@ A restart of the dev api-server workflow is enough to trigger it.
 **How to apply:**
 - Never re-enable unconditional `bot.launch()` in dev for the shared token.
 - After any incident, confirm the live consumer with Telegram `getWebhookInfo`
-  (empty `url` = something is polling and stole the webhook).
+  (empty `url` means no webhook is registered; it does not prove polling is active).
 - Restore prod by `setWebhook` → `https://<prod .replit.app>/api/bot/webhook`
   (or redeploy prod, which runs `setupBotWebhook` on startup). The prod DB is
   read-only from the dev shell, so the prod app is the only writer — customers
   stranded in dev during a hijack must be re-added/re-activated in prod.
 - A separate dev bot token would be the only safe way to truly test the bot in dev.
+
+**Bot replacement:** Confirm the published process uses the replacement token
+before routing the replacement bot's webhook to it.
+**Why:** Updating the workspace secret does not establish which credential the
+already-running production process uses; premature routing can send replies
+through the old bot.
+**How to apply:** Update production secrets and let production startup register
+the webhook on publishing, then verify the replacement bot's webhook.
