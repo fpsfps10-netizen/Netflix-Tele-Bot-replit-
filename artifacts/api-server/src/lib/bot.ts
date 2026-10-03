@@ -3,6 +3,8 @@ import { db, withDbRetry } from "@workspace/db";
 import { subscribersTable, suppliersTable, netflixAccountsTable } from "@workspace/db";
 import { eq, ilike, or, count, ne, desc } from "drizzle-orm";
 import { logger } from "./logger.js";
+import { registerRenewals, RENEWALS_LABEL } from "./bot-renewals.js";
+import { todayInAlgiers, validDate } from "./renewal-policy.js";
 
 const WHATSAPP_LINK = "https://wa.me/213555862000";
 const DASHBOARD_URL = "https://netflix-tele-bot--fpsfps10.replit.app";
@@ -69,6 +71,8 @@ const tempState: Record<
 function isAdmin(id: number) {
   return ADMIN_IDS.includes(String(id));
 }
+
+registerRenewals(bot, isAdmin);
 
 async function getSupplier(telegramId: number) {
   const [sup] = await withDbRetry(() =>
@@ -188,6 +192,7 @@ bot.start(async (ctx) => {
         ["📞 الدعم"],
         ["⚙️ إدارة المشتركين", "🔍 البحث عن زبون"],
         ["📲 رابط تسجيل جديد", "🖥️ لوحة التحكم"],
+        [RENEWALS_LABEL],
       ]).resize(),
     );
   }
@@ -200,6 +205,7 @@ bot.start(async (ctx) => {
         ["📲 رابط تسجيل جديد", "➕ إضافة زبون"],
         ["🔗 ربط زبون بحساب"],
         ["👥 زبائني", "💿 حساباتي (Netflix)"],
+        [RENEWALS_LABEL],
         ["📞 الدعم"],
       ]).resize(),
     );
@@ -619,6 +625,31 @@ bot.on("text", async (ctx, next) => {
 
   // ── Supplier: link existing subscriber ───────────────────────────────────
   if (state.role === "supplier" && state.supplierId) {
+    // Date-entry flows must not bypass the account's renewal limit.
+    if (["sup_link_date", "sup_quicklink_date", "sup_date"].includes(state.step)) {
+      const supplier = await getSupplier(ctx.from.id);
+      const [account] = await db.select().from(netflixAccountsTable)
+        .where(eq(netflixAccountsTable.id, state.selectedAccountId!));
+      const requested = ctx.message.text.trim();
+      if (!supplier || supplier.id !== state.supplierId || !account ||
+          account.supplierId !== supplier.id) {
+        delete tempState[ctx.from.id];
+        return ctx.reply("ليست لديك صلاحية تعديل هذا الحساب.");
+      }
+      if (!validDate(requested) || !validDate(account.expiryDate) ||
+          account.expiryDate < todayInAlgiers() || requested < todayInAlgiers() ||
+          requested > account.expiryDate) {
+        return ctx.reply(`لا يمكن منح مدة تتجاوز اشتراك الحساب. يجب أن يجدّد المشرف الحساب أولاً.\nالإيميل: ${account.email}\nانتهاء الحساب: ${account.expiryDate || "غير محدد"}\nأرسل تاريخاً صالحاً من اليوم وحتى انتهاء الحساب.`);
+      }
+      if (state.step === "sup_link_date") {
+        const [target] = await db.select().from(subscribersTable)
+          .where(eq(subscribersTable.id, state.linkTargetId!));
+        if (!target || (target.supplierId !== null && target.supplierId !== supplier.id)) {
+          delete tempState[ctx.from.id];
+          return ctx.reply("لا يمكنك تعديل زبون مرتبط بمورد آخر.");
+        }
+      }
+    }
 
     // Step 1: receive MRN code
     if (state.step === "sup_link_code") {

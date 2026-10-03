@@ -5,8 +5,13 @@ import {
   subscribersTable,
   insertNetflixAccountSchema,
   updateNetflixAccountSchema,
+  suppliersTable,
 } from "@workspace/db";
 import { eq, count } from "drizzle-orm";
+import { bot } from "../lib/bot.js";
+import { RENEWALS_LABEL } from "../lib/bot-renewals.js";
+import { validDate, todayInAlgiers } from "../lib/renewal-policy.js";
+import { Markup } from "telegraf";
 
 const router = Router();
 
@@ -76,12 +81,32 @@ router.patch("/netflix-accounts/:id", async (req, res) => {
   if (!parsed.success) {
     return res.status(400).json({ error: parsed.error.flatten() });
   }
+  if (parsed.data.expiryDate && !validDate(parsed.data.expiryDate)) {
+    return res.status(400).json({ error: "Invalid expiry date; use YYYY-MM-DD" });
+  }
+  const [previous] = await db.select().from(netflixAccountsTable)
+    .where(eq(netflixAccountsTable.id, id));
   const [updated] = await db
     .update(netflixAccountsTable)
     .set({ ...parsed.data, updatedAt: new Date() })
     .where(eq(netflixAccountsTable.id, id))
     .returning();
   if (!updated) return res.status(404).json({ error: "Not found" });
+  if (validDate(updated.expiryDate) && updated.expiryDate > todayInAlgiers() &&
+      (!previous?.expiryDate || updated.expiryDate > previous.expiryDate)) {
+    try {
+      const [supplier] = await db.select().from(suppliersTable)
+        .where(eq(suppliersTable.id, updated.supplierId));
+      if (supplier?.telegramId) {
+        await bot.telegram.sendMessage(supplier.telegramId,
+          `تم تجديد حساب Netflix\nالإيميل: ${updated.email}\nالانتهاء الجديد: ${updated.expiryDate}\n` +
+          `يمكنك الآن تجديد اشتراكات زبائن هذا الحساب، بحد أقصى هذا التاريخ.\nاختر «${RENEWALS_LABEL}» أو أرسل /renewals.`,
+          Markup.inlineKeyboard([[Markup.button.callback("عرض الاشتراكات المنتهية", "rnp:0")]]));
+      }
+    } catch {
+      req.log.warn({ accountId: id }, "Account updated but supplier renewal notification failed");
+    }
+  }
   return res.json(updated);
 });
 
