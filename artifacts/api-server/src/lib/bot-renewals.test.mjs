@@ -15,6 +15,9 @@ const fakeDb = {
       from(value) { table = value; return query; },
       where() { return query; },
       for() { return query; },
+      orderBy() { return query; },
+      limit() { return query; },
+      offset() { return query; },
       then(resolve) {
         const row = table === tables.subscribersTable ? state.sub :
           table === tables.netflixAccountsTable ? state.account : state.supplier;
@@ -36,7 +39,10 @@ const fakeDb = {
 };
 globalThis.__renewalTestDb = { db: fakeDb, ...tables };
 const result = await build({
-  entryPoints: [fileURLToPath(new URL("./bot-renewals.ts", import.meta.url))],
+  stdin: {
+    contents: 'export * from "./bot-renewals.ts"; export * from "./bot-renewal-requests.ts";',
+    resolveDir: fileURLToPath(new URL("./", import.meta.url)), loader: "ts",
+  },
   bundle: true, write: false, platform: "node", format: "cjs", packages: "external",
   plugins: [{
     name: "isolated-db",
@@ -112,3 +118,62 @@ assert.equal(writes, 1, "Admin can renew eligible linked subscriber");
 reset(); await press(42, "2020-01-01", "2099-02-30");
 assert.equal(writes, 0);
 console.log("Renewal handler tests passed: success/details/notification, repeat, ownership, account limits, stale data, invalid dates, admin.");
+
+const requestHandlers = [];
+let failDelivery = false;
+module.exports.registerRenewalRequests({
+  hears() {}, command() {},
+  action(pattern, handler) { requestHandlers.push({ pattern, handler }); },
+  telegram: { async sendMessage(...args) {
+    if (failDelivery) throw new Error("Delivery unavailable");
+    notifications.push(args);
+  } },
+}, ["99"], "https://wa.me/10000000000");
+async function request(data, user = 123, chatType = "private") {
+  const replies = [];
+  const handler = requestHandlers.find(({ pattern }) =>
+    typeof pattern === "string" ? pattern === data : pattern.test(data));
+  assert.ok(handler);
+  await handler.handler({
+    from: { id: user, first_name: "Test requester", username: "example" },
+    chat: { type: chatType },
+    match: typeof handler.pattern === "string" ? undefined : data.match(handler.pattern),
+    async answerCbQuery() {},
+    async reply(...args) { replies.push(args); },
+  });
+  return replies;
+}
+reset();
+const options = await request("rr:open:s:123");
+const buttons = options[0][1].reply_markup.inline_keyboard.flat();
+assert.equal(buttons.length, 2);
+assert.equal(buttons[0].callback_data, "rr:send:s:123");
+const waText = new URL(buttons[1].url).searchParams.get("text");
+assert.match(waText, /Profile 2/);
+assert.match(waText, /test@example.invalid/);
+assert.match(waText, /2020-01-01/);
+await request("rr:send:s:123");
+assert.equal(notifications.length, 1);
+assert.equal(notifications[0][0], "99");
+assert.match(notifications[0][1], /Profile 2/);
+assert.equal(writes, 0, "Request must never extend subscription");
+await request("rr:send:s:123");
+assert.equal(notifications.length, 1, "Immediate repeated request is suppressed");
+await request("rr:send:s:124");
+assert.equal(notifications.length, 1, "Customer cannot request another subscription");
+reset();
+const supplierOptions = await request("rr:open:a:1", 42);
+assert.match(supplierOptions[0][0], /account@example.invalid/);
+assert.match(supplierOptions[0][0], /Profile 2/);
+failDelivery = true;
+const failed = await request("rr:send:a:1", 42);
+assert.match(failed[0][0], /تعذر إيصال/);
+failDelivery = false;
+await request("rr:send:a:1", 42);
+assert.equal(notifications.length, 1, "Failed delivery must allow retry");
+reset(); state.account.supplierId = 8;
+await request("rr:send:a:1", 42);
+assert.equal(notifications.length, 0, "Supplier cannot request another supplier's account");
+await request("rr:send:s:123", 123, "group");
+assert.equal(notifications.length, 0, "Requests only work in private chats");
+console.log("Renewal request tests passed: both channels, details, customer/supplier ownership, failure/retry, cooldown, no date changes.");

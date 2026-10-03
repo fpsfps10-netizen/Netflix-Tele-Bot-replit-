@@ -5,6 +5,7 @@ import { eq, ilike, or, count, ne, desc } from "drizzle-orm";
 import { logger } from "./logger.js";
 import { registerRenewals, RENEWALS_LABEL } from "./bot-renewals.js";
 import { todayInAlgiers, validDate } from "./renewal-policy.js";
+import { registerRenewalRequests, REQUEST_RENEWAL_LABEL, requestRenewalButton } from "./bot-renewal-requests.js";
 
 const WHATSAPP_LINK = "https://wa.me/213555862000";
 const DASHBOARD_URL = "https://netflix-tele-bot--fpsfps10.replit.app";
@@ -73,6 +74,7 @@ function isAdmin(id: number) {
 }
 
 registerRenewals(bot, isAdmin);
+registerRenewalRequests(bot, ADMIN_IDS, WHATSAPP_LINK);
 
 async function getSupplier(telegramId: number) {
   const [sup] = await withDbRetry(() =>
@@ -140,6 +142,7 @@ async function activateByCode(ctx: Context, payload: string): Promise<boolean> {
       `ستصلك أكواد Netflix تلقائياً هنا.`,
     Markup.keyboard([
       ["📋 حالتي", "🏠 طلب كود نيتفليكس"],
+      [REQUEST_RENEWAL_LABEL],
       ["📞 الدعم"],
     ]).resize(),
   );
@@ -206,6 +209,7 @@ bot.start(async (ctx) => {
         ["🔗 ربط زبون بحساب"],
         ["👥 زبائني", "💿 حساباتي (Netflix)"],
         [RENEWALS_LABEL],
+        [REQUEST_RENEWAL_LABEL],
         ["📞 الدعم"],
       ]).resize(),
     );
@@ -217,6 +221,7 @@ bot.start(async (ctx) => {
       `أعطِ هذا الرمز للمورد حتى يربط حسابك.`,
     Markup.keyboard([
       ["📋 حالتي", "🏠 طلب كود نيتفليكس"],
+      [REQUEST_RENEWAL_LABEL],
       ["📞 الدعم"],
     ]).resize(),
   );
@@ -478,6 +483,7 @@ bot.hears("📋 حالتي", async (ctx) => {
       `👤 البروفايل: <b>${user.profileName ?? "—"}</b>\n` +
       `📅 الانتهاء: <code>${user.expiryDate}</code>\n` +
       `الحالة: ${statusLine}`,
+    Markup.inlineKeyboard([[requestRenewalButton()]]),
   );
 });
 
@@ -500,7 +506,7 @@ bot.hears("🏠 طلب كود نيتفليكس", async (ctx) => {
     return ctx.reply(
       `❌ اشتراكك منتهٍ منذ ${user.expiryDate}.\nيرجى التجديد للاستمرار.`,
       Markup.inlineKeyboard([
-        [Markup.button.url("🟢 تجديد الآن", WHATSAPP_LINK)],
+        [requestRenewalButton()],
       ]),
     );
   }
@@ -1127,7 +1133,7 @@ export async function checkExpiryAndNotify() {
           user.id,
           `⚠️ تنبيه: اشتراكك ينتهي خلال ${diff === 1 ? "يوم واحد" : "3 أيام"}.`,
           Markup.inlineKeyboard([
-            [Markup.button.url("🟢 تجديد الآن", WHATSAPP_LINK)],
+            [requestRenewalButton()],
           ]),
         );
       } catch (err) {

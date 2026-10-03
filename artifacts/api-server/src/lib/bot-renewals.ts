@@ -3,6 +3,7 @@ import { db, subscribersTable, netflixAccountsTable, suppliersTable } from "@wor
 import { and, eq, lte, asc } from "drizzle-orm";
 import { logger } from "./logger.js";
 import { renewalAllowed, todayInAlgiers, validDate } from "./renewal-policy.js";
+import { requestRenewalButton } from "./bot-renewal-requests.js";
 
 export const RENEWALS_LABEL = "تجديد الاشتراكات المنتهية";
 
@@ -33,7 +34,7 @@ export function registerRenewals(bot: Telegraf<Context>, isAdmin: (id: number) =
       await ctx.reply(text, allowed ? Markup.inlineKeyboard([
         [Markup.button.callback(`تجديد حتى ${account!.expiryDate}`,
           `rn:${sub.id}:${sub.expiryDate}:${account!.expiryDate}`)],
-      ]) : undefined);
+      ]) : Markup.inlineKeyboard([[requestRenewalButton()]]));
     }
     const navigation = [];
     if (page > 0) navigation.push(Markup.button.callback("السابق", `rnp:${page - 1}`));
