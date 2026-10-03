@@ -3,3 +3,4 @@
 - [Dev bot polling hijacks webhook](bot-polling-hijacks-webhook.md) — dev bot.launch() deletes the prod webhook & steals all customer traffic into the dev DB; polling is opt-in via ENABLE_DEV_BOT_POLLING only.
 - [Netflix code delivery flow](netflix-code-flow.md) — bot cannot request codes; they must be triggered on the Netflix device, and email matching only works after subscriber is linked.
 - [t.me blocked fallback](tme-blocked-fallback.md) — some Algerian ISPs block the t.me website; subscribers can activate by sending their MRN code as a plain message instead.
+- [Supplier renewal permission](supplier-renewal.md) — supplier renewal is conditional on the owner first renewing the relevant account.
