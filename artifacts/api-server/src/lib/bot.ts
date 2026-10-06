@@ -6,6 +6,7 @@ import { logger } from "./logger.js";
 import { registerRenewals, RENEWALS_LABEL } from "./bot-renewals.js";
 import { todayInAlgiers, validDate } from "./renewal-policy.js";
 import { registerRenewalRequests, REQUEST_RENEWAL_LABEL, requestRenewalButton } from "./bot-renewal-requests.js";
+import { registerAccountRequests, ADD_EMAIL_LABEL, EMAIL_REQUESTS_LABEL } from "./bot-account-requests.js";
 
 const WHATSAPP_LINK = "https://wa.me/213555862000";
 const DASHBOARD_URL = "https://netflix-tele-bot--fpsfps10.replit.app";
@@ -75,6 +76,7 @@ function isAdmin(id: number) {
 
 registerRenewals(bot, isAdmin);
 registerRenewalRequests(bot, ADMIN_IDS, WHATSAPP_LINK);
+registerAccountRequests(bot, ADMIN_IDS);
 
 async function getSupplier(telegramId: number) {
   const [sup] = await withDbRetry(() =>
@@ -196,6 +198,7 @@ bot.start(async (ctx) => {
         ["⚙️ إدارة المشتركين", "🔍 البحث عن زبون"],
         ["📲 رابط تسجيل جديد", "🖥️ لوحة التحكم"],
         [RENEWALS_LABEL],
+        [EMAIL_REQUESTS_LABEL],
       ]).resize(),
     );
   }
@@ -210,6 +213,7 @@ bot.start(async (ctx) => {
         ["👥 زبائني", "💿 حساباتي (Netflix)"],
         [RENEWALS_LABEL],
         [REQUEST_RENEWAL_LABEL],
+        [ADD_EMAIL_LABEL, EMAIL_REQUESTS_LABEL],
         ["📞 الدعم"],
       ]).resize(),
     );
