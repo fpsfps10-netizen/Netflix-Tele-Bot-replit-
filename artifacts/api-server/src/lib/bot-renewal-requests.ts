@@ -2,6 +2,7 @@ import { Markup, type Context, type Telegraf } from "telegraf";
 import { db, subscribersTable, suppliersTable, netflixAccountsTable } from "@workspace/db";
 import { and, asc, eq } from "drizzle-orm";
 import { logger } from "./logger.js";
+import { RENEWAL_EMAIL_PROMPT, RENEWAL_PROFILE_PROMPT, renewalEmail, renewalProfile, readRenewalInput, type RenewalInput } from "./renewal-request-input.js";
 
 export const REQUEST_RENEWAL_LABEL = "طلب تجديد الاشتراك";
 export const requestRenewalButton = () =>
@@ -12,16 +13,17 @@ export function registerRenewalRequests(
 ) {
   const recentlySent = new Map<string, number>();
   const pending = new Set<string>();
-  const compact = (s: string | null | undefined) => s?.slice(0, 180) || "غير محدد";
+  const compact = (s: string | null | undefined) => s?.replace(/[\r\n]/g, " ").slice(0, 180) || "غير محدد";
 
-  async function details(userId: number, kind: string, id: number): Promise<string | null> {
+  async function details(userId: number, kind: string, id: number, input?: RenewalInput): Promise<string | null> {
     if (kind === "s") {
-      if (id !== userId) return null;
+      if (id !== userId || !input) return null;
       const [sub] = await db.select().from(subscribersTable).where(eq(subscribersTable.id, userId));
       if (!sub) return null;
       return `طلب تجديد اشتراك زبون\nالاسم: ${compact(sub.name)}\nرمز الزبون: ${compact(sub.code)}\n` +
-        `الإيميل: ${compact(sub.email)}\nاسم البروفايل: ${compact(sub.profileName)}\n` +
-        `انتهاء الاشتراك: ${compact(sub.expiryDate)}`;
+        `الإيميل المدخل: ${input.email}\nاسم البروفايل المدخل: ${input.profile}\n` +
+        `انتهاء الاشتراك المسجل: ${compact(sub.expiryDate)}\n` +
+        "بيانات الإيميل والبروفايل أعلاه أدخلها الزبون للمراجعة؛ لم تُعدّل بياناته المحفوظة.";
     }
     const [supplier] = await db.select().from(suppliersTable).where(eq(suppliersTable.telegramId, userId));
     if (!supplier) return null;
@@ -38,9 +40,18 @@ export function registerRenewalRequests(
       `البروفايلات:\n${profiles || "لا توجد بروفايلات مسجلة"}${subs.length > 10 ? "\nوبروفايلات أخرى في لوحة التحكم." : ""}`).slice(0, 3000);
   }
 
-  async function showOptions(ctx: Context, kind: string, id: number) {
+  async function beginCustomerRequest(ctx: Context) {
     if (!ctx.from || ctx.chat?.type !== "private") return;
-    const text = await details(ctx.from.id, kind, id);
+    const [sub] = await db.select().from(subscribersTable).where(eq(subscribersTable.id, ctx.from.id));
+    if (!sub) { await ctx.reply("أرسل /start أولاً ثم اختر طلب تجديد الاشتراك."); return; }
+    await ctx.reply(`${RENEWAL_EMAIL_PROMPT}\nردّ على هذه الرسالة بالإيميل الخاص بحساب Netflix، وليس كلمة المرور.\nللإلغاء أرسل /start.`,
+      Markup.forceReply().selective());
+  }
+
+  async function showOptions(ctx: Context, kind: string, id: number, input?: RenewalInput) {
+    if (!ctx.from || ctx.chat?.type !== "private") return;
+    if (kind === "s" && id === ctx.from.id && !input) { await beginCustomerRequest(ctx); return; }
+    const text = await details(ctx.from.id, kind, id, input);
     if (!text) { await ctx.reply("لا يوجد اشتراك متاح لك بهذا الاختيار. افتح قائمة طلب التجديد مجدداً."); return; }
     const message = `${text}\nمعرّف مقدم الطلب في تيليغرام: ${ctx.from.id}`;
     await ctx.reply(`${text}\n\nاختر طريقة التواصل مع المشرف. الطلب لا يمدّد الاشتراك تلقائياً.\nفي واتساب اضغط إرسال بعد فتح الرسالة.`,
@@ -77,6 +88,37 @@ export function registerRenewalRequests(
   }
   bot.hears(REQUEST_RENEWAL_LABEL, ctx => safely(ctx, () => showMenu(ctx)));
   bot.command("request_renewal", ctx => safely(ctx, () => showMenu(ctx)));
+  bot.on("text", async (ctx, next) => {
+    const reply = ctx.message.reply_to_message;
+    if (ctx.chat.type !== "private" || ctx.message.text.startsWith("/") ||
+        !reply || reply.from?.id !== ctx.botInfo.id || !("text" in reply)) return next();
+    const emailStep = reply.text.startsWith(`${RENEWAL_EMAIL_PROMPT}\n`);
+    const profileStep = reply.text.startsWith(`${RENEWAL_PROFILE_PROMPT}\n`);
+    if (!emailStep && !profileStep) return next();
+    await safely(ctx, async () => {
+      if (emailStep) {
+        const email = renewalEmail(ctx.message.text);
+        if (!email) {
+          await ctx.reply(`${RENEWAL_EMAIL_PROMPT}\nصيغة الإيميل غير صحيحة. أرسل إيميلاً صالحاً بالرد على هذه الرسالة.`,
+            Markup.forceReply().selective());
+          return;
+        }
+        await ctx.reply(`${RENEWAL_PROFILE_PROMPT}\nالإيميل: ${email}\nردّ باسم البروفايل كما يظهر في Netflix (حتى 100 حرف).`,
+          Markup.forceReply().selective());
+        return;
+      }
+      const email = renewalEmail(reply.text.match(/\nالإيميل: ([^\n]+)\n/)?.[1] ?? "");
+      const profile = renewalProfile(ctx.message.text);
+      if (!email) { await beginCustomerRequest(ctx); return; }
+      if (!profile) {
+        await ctx.reply(`${RENEWAL_PROFILE_PROMPT}\nالإيميل: ${email}\nاسم البروفايل مطلوب: سطر واحد من 1 إلى 100 حرف.`,
+          Markup.forceReply().selective());
+        return;
+      }
+      await showOptions(ctx, "s", ctx.from.id, { email, profile });
+    });
+    return;
+  });
   bot.action("rr:menu", async ctx => {
     await ctx.answerCbQuery().catch(() => {});
     await safely(ctx, () => showMenu(ctx));
@@ -95,7 +137,14 @@ export function registerRenewalRequests(
       if (ctx.chat?.type !== "private") return;
       const kind = ctx.match[1], id = Number(ctx.match[2]);
       if (!Number.isSafeInteger(id)) return;
-      const text = await details(ctx.from.id, kind, id);
+      const source = ctx.callbackQuery.message;
+      const input = kind === "s" && source && "text" in source && source.from?.id === ctx.botInfo.id
+        ? readRenewalInput(source.text) : null;
+      if (kind === "s" && id === ctx.from.id && !input) {
+        await beginCustomerRequest(ctx);
+        return;
+      }
+      const text = await details(ctx.from.id, kind, id, input ?? undefined);
       if (!text) { await ctx.reply("ليست لديك صلاحية إرسال طلب لهذا الاشتراك."); return; }
       const key = `${ctx.from.id}:${kind}:${id}`;
       const now = Date.now();

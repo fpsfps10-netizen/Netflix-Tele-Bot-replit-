@@ -121,8 +121,12 @@ console.log("Renewal handler tests passed: success/details/notification, repeat,
 
 const requestHandlers = [];
 let failDelivery = false;
+let requestTextHandler;
+let completedRequestText = "";
+const testBotId = 777;
 module.exports.registerRenewalRequests({
   hears() {}, command() {},
+  on(_event, handler) { requestTextHandler = handler; },
   action(pattern, handler) { requestHandlers.push({ pattern, handler }); },
   telegram: { async sendMessage(...args) {
     if (failDelivery) throw new Error("Delivery unavailable");
@@ -137,6 +141,8 @@ async function request(data, user = 123, chatType = "private") {
   await handler.handler({
     from: { id: user, first_name: "Test requester", username: "example" },
     chat: { type: chatType },
+    botInfo: { id: testBotId },
+    callbackQuery: { message: { text: completedRequestText, from: { id: testBotId } } },
     match: typeof handler.pattern === "string" ? undefined : data.match(handler.pattern),
     async answerCbQuery() {},
     async reply(...args) { replies.push(args); },
@@ -144,18 +150,49 @@ async function request(data, user = 123, chatType = "private") {
   return replies;
 }
 reset();
-const options = await request("rr:open:s:123");
+await request("rr:send:s:123");
+assert.equal(notifications.length, 0, "Legacy buttons must collect details before sending");
+const initial = await request("rr:open:s:123");
+assert.match(initial[0][0], /أرسل إيميل Netflix/);
+assert.ok(initial[0][1].reply_markup.force_reply);
+async function enter(text, prompt, fromBot = true) {
+  const replies = [];
+  let passedThrough = false;
+  await requestTextHandler({
+    from: { id: 123 }, chat: { type: "private" }, botInfo: { id: testBotId },
+    message: { text, reply_to_message: { text: prompt, from: { id: fromBot ? testBotId : 123 } } },
+    async reply(...args) { replies.push(args); },
+  }, async () => { passedThrough = true; });
+  return { replies, passedThrough };
+}
+const invalidEmail = await enter("not-an-email", initial[0][0]);
+assert.match(invalidEmail.replies[0][0], /صيغة الإيميل غير صحيحة/);
+const emailStep = await enter(" NEW@Example.invalid ", initial[0][0]);
+assert.match(emailStep.replies[0][0], /أرسل اسم بروفايل Netflix/);
+assert.equal(emailStep.replies[0][1].reply_markup.inline_keyboard, undefined, "No send options before profile");
+const blankProfile = await enter("   ", emailStep.replies[0][0]);
+assert.match(blankProfile.replies[0][0], /اسم البروفايل مطلوب/);
+const multilineProfile = await enter("first\nsecond", emailStep.replies[0][0]);
+assert.match(multilineProfile.replies[0][0], /سطر واحد/);
+assert.equal((await enter("1", emailStep.replies[0][0], false)).passedThrough, true);
+assert.equal((await enter("/start", emailStep.replies[0][0])).passedThrough, true);
+const completed = await enter("بروفايل العائلة", emailStep.replies[0][0]);
+const options = completed.replies;
+completedRequestText = options[0][0];
 const buttons = options[0][1].reply_markup.inline_keyboard.flat();
 assert.equal(buttons.length, 2);
 assert.equal(buttons[0].callback_data, "rr:send:s:123");
 const waText = new URL(buttons[1].url).searchParams.get("text");
-assert.match(waText, /Profile 2/);
-assert.match(waText, /test@example.invalid/);
+assert.match(waText, /بروفايل العائلة/);
+assert.match(waText, /new@example.invalid/);
 assert.match(waText, /2020-01-01/);
 await request("rr:send:s:123");
 assert.equal(notifications.length, 1);
 assert.equal(notifications[0][0], "99");
-assert.match(notifications[0][1], /Profile 2/);
+assert.match(notifications[0][1], /بروفايل العائلة/);
+assert.match(notifications[0][1], /new@example.invalid/);
+assert.equal(state.sub.email, "test@example.invalid", "Entered details must not overwrite stored subscription");
+assert.equal(state.sub.profileName, "Profile 2");
 assert.equal(writes, 0, "Request must never extend subscription");
 await request("rr:send:s:123");
 assert.equal(notifications.length, 1, "Immediate repeated request is suppressed");
