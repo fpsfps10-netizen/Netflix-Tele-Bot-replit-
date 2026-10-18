@@ -13,6 +13,6 @@ The user also requires both supplier and customer renewal requests to offer two 
 **Why:** The user explicitly requested both options together.
 **How to apply:** Keep requests separate from actual renewal permission; WhatsApp opens a prefilled message for the requester to send, not an automatic outbound message.
 
-Customers must provide their Netflix email and Netflix profile name when requesting renewal.
-**Why:** The user explicitly requires the customer to supply both, not just reuse stored details.
-**How to apply:** Collect both before offering Telegram/WhatsApp submission, include them in either channel, and do not overwrite subscription records from an unapproved request.
+Netflix email and profile name are optional for customer renewal requests; direct WhatsApp contact is the priority.
+**Why:** The user explicitly corrected the earlier mandatory-input requirement.
+**How to apply:** Show WhatsApp immediately without requiring either field. Allow optional entry and skipping each field; never overwrite stored subscription records from a request.

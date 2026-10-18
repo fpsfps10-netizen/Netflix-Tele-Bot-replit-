@@ -17,13 +17,12 @@ export function registerRenewalRequests(
 
   async function details(userId: number, kind: string, id: number, input?: RenewalInput): Promise<string | null> {
     if (kind === "s") {
-      if (id !== userId || !input) return null;
+      if (id !== userId) return null;
       const [sub] = await db.select().from(subscribersTable).where(eq(subscribersTable.id, userId));
-      if (!sub) return null;
-      return `طلب تجديد اشتراك زبون\nالاسم: ${compact(sub.name)}\nرمز الزبون: ${compact(sub.code)}\n` +
-        `الإيميل المدخل: ${input.email}\nاسم البروفايل المدخل: ${input.profile}\n` +
-        `انتهاء الاشتراك المسجل: ${compact(sub.expiryDate)}\n` +
-        "بيانات الإيميل والبروفايل أعلاه أدخلها الزبون للمراجعة؛ لم تُعدّل بياناته المحفوظة.";
+      return `طلب تجديد اشتراك زبون\nالاسم: ${compact(sub?.name)}\nرمز الزبون: ${compact(sub?.code)}\n` +
+        `الإيميل المدخل: ${input?.email || "غير مذكور"}\nاسم البروفايل المدخل: ${input?.profile || "غير مذكور"}\n` +
+        `انتهاء الاشتراك المسجل: ${compact(sub?.expiryDate)}\n` +
+        "الإيميل والبروفايل اختياريان؛ لم تُعدّل بيانات الاشتراك المحفوظة.";
     }
     const [supplier] = await db.select().from(suppliersTable).where(eq(suppliersTable.telegramId, userId));
     if (!supplier) return null;
@@ -42,22 +41,20 @@ export function registerRenewalRequests(
 
   async function beginCustomerRequest(ctx: Context) {
     if (!ctx.from || ctx.chat?.type !== "private") return;
-    const [sub] = await db.select().from(subscribersTable).where(eq(subscribersTable.id, ctx.from.id));
-    if (!sub) { await ctx.reply("أرسل /start أولاً ثم اختر طلب تجديد الاشتراك."); return; }
-    await ctx.reply(`${RENEWAL_EMAIL_PROMPT}\nردّ على هذه الرسالة بالإيميل الخاص بحساب Netflix، وليس كلمة المرور.\nللإلغاء أرسل /start.`,
+    await ctx.reply(`${RENEWAL_EMAIL_PROMPT}\nاختياري: أرسل الإيميل أو اكتب «تخطي». لا ترسل كلمة المرور.\nيمكنك استخدام زر واتساب في الرسالة السابقة مباشرة.`,
       Markup.forceReply().selective());
   }
 
   async function showOptions(ctx: Context, kind: string, id: number, input?: RenewalInput) {
     if (!ctx.from || ctx.chat?.type !== "private") return;
-    if (kind === "s" && id === ctx.from.id && !input) { await beginCustomerRequest(ctx); return; }
     const text = await details(ctx.from.id, kind, id, input);
     if (!text) { await ctx.reply("لا يوجد اشتراك متاح لك بهذا الاختيار. افتح قائمة طلب التجديد مجدداً."); return; }
     const message = `${text}\nمعرّف مقدم الطلب في تيليغرام: ${ctx.from.id}`;
-    await ctx.reply(`${text}\n\nاختر طريقة التواصل مع المشرف. الطلب لا يمدّد الاشتراك تلقائياً.\nفي واتساب اضغط إرسال بعد فتح الرسالة.`,
+    await ctx.reply(`${text}\n\nيمكنك التواصل عبر واتساب مباشرة دون إدخال الإيميل أو البروفايل. اضغط إرسال بعد فتح الرسالة.\nالطلب لا يمدّد الاشتراك تلقائياً.`,
       Markup.inlineKeyboard([
+        [Markup.button.url("تواصل معنا على واتساب", `${whatsappLink}?text=${encodeURIComponent(message)}`)],
         [Markup.button.callback("إرسال طلب للمشرف في البوت", `rr:send:${kind}:${id}`)],
-        [Markup.button.url("طلب التجديد عبر واتساب", `${whatsappLink}?text=${encodeURIComponent(message)}`)],
+        ...(kind === "s" ? [[Markup.button.callback("إضافة الإيميل والبروفايل (اختياري)", "rr:details")]] : []),
       ]));
   }
 
@@ -97,21 +94,23 @@ export function registerRenewalRequests(
     if (!emailStep && !profileStep) return next();
     await safely(ctx, async () => {
       if (emailStep) {
-        const email = renewalEmail(ctx.message.text);
-        if (!email) {
-          await ctx.reply(`${RENEWAL_EMAIL_PROMPT}\nصيغة الإيميل غير صحيحة. أرسل إيميلاً صالحاً بالرد على هذه الرسالة.`,
+        const skip = ["", "-", "تخطي"].includes(ctx.message.text.trim());
+        const email = skip ? "" : renewalEmail(ctx.message.text);
+        if (email === null) {
+          await ctx.reply(`${RENEWAL_EMAIL_PROMPT}\nصيغة الإيميل غير صحيحة. أرسل إيميلاً صالحاً أو اكتب «تخطي».`,
             Markup.forceReply().selective());
           return;
         }
-        await ctx.reply(`${RENEWAL_PROFILE_PROMPT}\nالإيميل: ${email}\nردّ باسم البروفايل كما يظهر في Netflix (حتى 100 حرف).`,
+        await ctx.reply(`${RENEWAL_PROFILE_PROMPT}\nالإيميل: ${email || "غير مذكور"}\nاختياري: اكتب اسم البروفايل (حتى 100 حرف) أو «تخطي».`,
           Markup.forceReply().selective());
         return;
       }
-      const email = renewalEmail(reply.text.match(/\nالإيميل: ([^\n]+)\n/)?.[1] ?? "");
-      const profile = renewalProfile(ctx.message.text);
-      if (!email) { await beginCustomerRequest(ctx); return; }
-      if (!profile) {
-        await ctx.reply(`${RENEWAL_PROFILE_PROMPT}\nالإيميل: ${email}\nاسم البروفايل مطلوب: سطر واحد من 1 إلى 100 حرف.`,
+      const rawEmail = reply.text.match(/\nالإيميل: ([^\n]+)\n/)?.[1] ?? "";
+      const email = rawEmail === "غير مذكور" ? "" : renewalEmail(rawEmail);
+      const profile = ["", "-", "تخطي"].includes(ctx.message.text.trim()) ? "" : renewalProfile(ctx.message.text);
+      if (email === null) { await beginCustomerRequest(ctx); return; }
+      if (profile === null) {
+        await ctx.reply(`${RENEWAL_PROFILE_PROMPT}\nالإيميل: ${email || "غير مذكور"}\nاكتب الاسم في سطر واحد حتى 100 حرف أو اكتب «تخطي».`,
           Markup.forceReply().selective());
         return;
       }
@@ -122,6 +121,10 @@ export function registerRenewalRequests(
   bot.action("rr:menu", async ctx => {
     await ctx.answerCbQuery().catch(() => {});
     await safely(ctx, () => showMenu(ctx));
+  });
+  bot.action("rr:details", async ctx => {
+    await ctx.answerCbQuery().catch(() => {});
+    await safely(ctx, () => beginCustomerRequest(ctx));
   });
   bot.action(/^rr:page:(\d{1,6})$/, async ctx => {
     await ctx.answerCbQuery().catch(() => {});
@@ -140,10 +143,6 @@ export function registerRenewalRequests(
       const source = ctx.callbackQuery.message;
       const input = kind === "s" && source && "text" in source && source.from?.id === ctx.botInfo.id
         ? readRenewalInput(source.text) : null;
-      if (kind === "s" && id === ctx.from.id && !input) {
-        await beginCustomerRequest(ctx);
-        return;
-      }
       const text = await details(ctx.from.id, kind, id, input ?? undefined);
       if (!text) { await ctx.reply("ليست لديك صلاحية إرسال طلب لهذا الاشتراك."); return; }
       const key = `${ctx.from.id}:${kind}:${id}`;

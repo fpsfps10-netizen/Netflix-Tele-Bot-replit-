@@ -18,7 +18,7 @@ export function renewalProfile(input: string): string | null {
 export function readRenewalInput(text: string): RenewalInput | null {
   const match = text.match(/(?:^|\n)الإيميل المدخل: ([^\n]+)\nاسم البروفايل المدخل: ([^\n]+)(?:\n|$)/);
   if (!match) return null;
-  const email = renewalEmail(match[1]);
-  const profile = renewalProfile(match[2]);
-  return email && profile ? { email, profile } : null;
+  const email = match[1] === "غير مذكور" ? "" : renewalEmail(match[1]);
+  const profile = match[2] === "غير مذكور" ? "" : renewalProfile(match[2]);
+  return email !== null && profile !== null ? { email, profile } : null;
 }

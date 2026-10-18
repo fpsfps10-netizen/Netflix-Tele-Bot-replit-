@@ -150,9 +150,11 @@ async function request(data, user = 123, chatType = "private") {
   return replies;
 }
 reset();
-await request("rr:send:s:123");
-assert.equal(notifications.length, 0, "Legacy buttons must collect details before sending");
-const initial = await request("rr:open:s:123");
+const direct = await request("rr:open:s:123");
+assert.ok(direct[0][1].reply_markup.inline_keyboard[0][0].url.startsWith("https://wa.me/"),
+  "WhatsApp must be immediately available without any input");
+assert.equal(direct[0][1].reply_markup.force_reply, undefined);
+const initial = await request("rr:details");
 assert.match(initial[0][0], /أرسل إيميل Netflix/);
 assert.ok(initial[0][1].reply_markup.force_reply);
 async function enter(text, prompt, fromBot = true) {
@@ -171,7 +173,14 @@ const emailStep = await enter(" NEW@Example.invalid ", initial[0][0]);
 assert.match(emailStep.replies[0][0], /أرسل اسم بروفايل Netflix/);
 assert.equal(emailStep.replies[0][1].reply_markup.inline_keyboard, undefined, "No send options before profile");
 const blankProfile = await enter("   ", emailStep.replies[0][0]);
-assert.match(blankProfile.replies[0][0], /اسم البروفايل مطلوب/);
+assert.match(blankProfile.replies[0][0], /اسم البروفايل المدخل: غير مذكور/);
+assert.ok(blankProfile.replies[0][1].reply_markup.inline_keyboard[0][0].url);
+const skippedEmail = await enter("تخطي", initial[0][0]);
+const onlyProfile = await enter("Kids", skippedEmail.replies[0][0]);
+assert.match(onlyProfile.replies[0][0], /الإيميل المدخل: غير مذكور/);
+assert.match(onlyProfile.replies[0][0], /اسم البروفايل المدخل: Kids/);
+const skippedBoth = await enter("تخطي", skippedEmail.replies[0][0]);
+assert.ok(skippedBoth.replies[0][1].reply_markup.inline_keyboard[0][0].url);
 const multilineProfile = await enter("first\nsecond", emailStep.replies[0][0]);
 assert.match(multilineProfile.replies[0][0], /سطر واحد/);
 assert.equal((await enter("1", emailStep.replies[0][0], false)).passedThrough, true);
@@ -180,9 +189,9 @@ const completed = await enter("بروفايل العائلة", emailStep.replies
 const options = completed.replies;
 completedRequestText = options[0][0];
 const buttons = options[0][1].reply_markup.inline_keyboard.flat();
-assert.equal(buttons.length, 2);
-assert.equal(buttons[0].callback_data, "rr:send:s:123");
-const waText = new URL(buttons[1].url).searchParams.get("text");
+assert.equal(buttons.length, 3);
+assert.equal(buttons[1].callback_data, "rr:send:s:123");
+const waText = new URL(buttons[0].url).searchParams.get("text");
 assert.match(waText, /بروفايل العائلة/);
 assert.match(waText, /new@example.invalid/);
 assert.match(waText, /2020-01-01/);
@@ -213,4 +222,8 @@ await request("rr:send:a:1", 42);
 assert.equal(notifications.length, 0, "Supplier cannot request another supplier's account");
 await request("rr:send:s:123", 123, "group");
 assert.equal(notifications.length, 0, "Requests only work in private chats");
+completedRequestText = "";
+await request("rr:send:s:125", 125);
+assert.equal(notifications.length, 1, "Telegram requests also work without optional fields");
+assert.match(notifications[0][1], /الإيميل المدخل: غير مذكور/);
 console.log("Renewal request tests passed: both channels, details, customer/supplier ownership, failure/retry, cooldown, no date changes.");
