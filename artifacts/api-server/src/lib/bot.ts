@@ -7,6 +7,7 @@ import { registerRenewals, RENEWALS_LABEL } from "./bot-renewals.js";
 import { todayInAlgiers, validDate } from "./renewal-policy.js";
 import { registerRenewalRequests, REQUEST_RENEWAL_LABEL, requestRenewalButton } from "./bot-renewal-requests.js";
 import { registerAccountRequests, ADD_EMAIL_LABEL, EMAIL_REQUESTS_LABEL } from "./bot-account-requests.js";
+import { replyWithLongText } from "./telegram-text.js";
 
 const WHATSAPP_LINK = "https://wa.me/213555862000";
 const DASHBOARD_URL = "https://netflix-tele-bot--fpsfps10.replit.app";
@@ -281,7 +282,8 @@ bot.hears("💿 حساباتي (Netflix)", async (ctx) => {
     return `• ${acc.email}\n  ${subsLine}${expiryLine}`;
   });
 
-  return ctx.reply(`💿 حساباتك على Netflix (${accounts.length}):\n\n${lines.join("\n\n")}`);
+  return replyWithLongText(text => ctx.reply(text),
+    `💿 حساباتك على Netflix (${accounts.length}):\n\n${lines.join("\n\n")}`);
 });
 
 // ─── رابط تسجيل جديد (admin + supplier) ───────────────────────────────────
@@ -418,7 +420,8 @@ bot.hears("👥 زبائني", async (ctx) => {
     return `• ${codePart}${s.name} | ${s.profileName ?? "—"}\n  ${accountEmail} — ${status}`;
   });
 
-  return ctx.reply(`👥 زبائنك (${subs.length}):\n\n${lines.join("\n\n")}`);
+  return replyWithLongText(text => ctx.reply(text),
+    `👥 زبائنك (${subs.length}):\n\n${lines.join("\n\n")}`);
 });
 
 // ─── Admin: إدارة المشتركين ────────────────────────────────────────────────
