@@ -8,25 +8,10 @@ import { todayInAlgiers, validDate } from "./renewal-policy.js";
 import { registerRenewalRequests, REQUEST_RENEWAL_LABEL, requestRenewalButton } from "./bot-renewal-requests.js";
 import { registerAccountRequests, ADD_EMAIL_LABEL, EMAIL_REQUESTS_LABEL } from "./bot-account-requests.js";
 import { replyWithLongText } from "./telegram-text.js";
+import { generateUniqueCode } from "./subscriber-codes.js";
 
 const WHATSAPP_LINK = "https://wa.me/213555862000";
 const DASHBOARD_URL = "https://netflix-tele-bot--fpsfps10.replit.app";
-
-/** Generate a unique subscriber code like MRN-4F2K */
-async function generateUniqueCode(): Promise<string> {
-  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-  for (let attempt = 0; attempt < 20; attempt++) {
-    let suffix = "";
-    for (let i = 0; i < 4; i++) suffix += chars[Math.floor(Math.random() * chars.length)];
-    const code = `MRN-${suffix}`;
-    const [existing] = await db
-      .select({ id: subscribersTable.id })
-      .from(subscribersTable)
-      .where(eq(subscribersTable.code, code));
-    if (!existing) return code;
-  }
-  return `MRN-${Date.now().toString(36).slice(-4).toUpperCase()}`;
-}
 
 /** Safe answerCbQuery — never throws */
 async function safeAnswer(ctx: Context, text?: string) {

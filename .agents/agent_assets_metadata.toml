@@ -1,0 +1,16 @@
+uploads = []
+generated = []
+
+[[outputs]]
+id = "cp8TV-yAMRry44Kl6LVdf"
+uri = "file://attached_assets/netflix_shahid_tod_tv_1795800896975.html"
+type = "html"
+title = "نسخة لوحة الاشتراكات المرتبطة ببوت Netflix"
+description = "تسجل زبائن Netflix في قاعدة البوت بعد حفظهم، وتعرض رابط Telegram للنسخ أو الفتح. تتطلب تسجيل الدخول بحساب Firebase المصرح."
+logical_id = "cf93d9d8-0a69-4c90-a377-3333761c928f"
+content_hash = "sha256:10a32faa313d7d61450620afce9fc1c2c6e0dbb02aeec4de618edbb6d17f49e2"
+size = 174984
+mtime_ms = 1795801230357
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:253fb8e4-0a66-43e6-8a77-6fd7480851e6/cf93d9d8-0a69-4c90-a377-3333761c928f/a2677e9d-0331-4098-ac47-12fe694672fe"
+storage_version_token = "1795801331083273"
+content_type = "text/html"

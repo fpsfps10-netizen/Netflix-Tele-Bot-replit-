@@ -16,6 +16,7 @@
     "cors": "^2",
     "drizzle-orm": "catalog:",
     "express": "^5",
+    "jose": "^6.2.18",
     "node-cron": "^4.2.1",
     "pino": "^9",
     "pino-http": "^10",
