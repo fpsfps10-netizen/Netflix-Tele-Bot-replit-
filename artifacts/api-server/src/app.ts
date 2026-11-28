@@ -8,7 +8,10 @@ import router from "./routes";
 import { logger } from "./lib/logger";
 
 const app: Express = express();
-const botPanelOrigin = "https://bespoke-quokka-080074.netlify.app";
+const botPanelOrigins = new Set([
+  "https://bespoke-quokka-080074.netlify.app",
+  "https://fastidious-platypus-713aba.netlify.app",
+]);
 
 app.use(
   pinoHttp({
@@ -32,7 +35,7 @@ app.use(
 app.use(
   cors({
     origin: (origin, callback) => {
-      callback(null, origin === botPanelOrigin);
+      callback(null, Boolean(origin && botPanelOrigins.has(origin)));
     },
   }),
 );
