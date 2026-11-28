@@ -154,5 +154,8 @@ components:
         activationLink:
           type: string
           format: uri
-      required: [code, activationLink]
+        netflixAccountId:
+          type: [integer, "null"]
+          minimum: 1
+      required: [code, activationLink, netflixAccountId]
 

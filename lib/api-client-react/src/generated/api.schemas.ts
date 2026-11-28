@@ -52,4 +52,9 @@ export interface BotPanelSubscriberInput {
 export interface BotPanelSubscriberResult {
   code: string;
   activationLink: string;
+  /**
+   * @minimum 1
+   * @nullable
+   */
+  netflixAccountId: number | null;
 }

@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { db, withDbRetry } from "@workspace/db";
 import { subscribersTable, updateSubscriberSchema, netflixAccountsTable, suppliersTable } from "@workspace/db";
-import { eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import {
   ListBotPanelSuppliersResponse,
   RegisterBotPanelSubscriberBody,
@@ -148,85 +148,195 @@ router.post("/bot-panel/subscribers", async (req, res): Promise<void> => {
     return;
   }
 
-  if ((supplierId === null) !== (netflixAccountId === null)) {
-    res.status(400).json({ error: "Choose both a supplier and one of its Netflix accounts." });
+  if (supplierId === null && netflixAccountId !== null) {
+    res.status(400).json({ error: "A Netflix account cannot be selected without its supplier." });
     return;
-  }
-
-  if (supplierId !== null && netflixAccountId !== null) {
-    const [supplier] = await withDbRetry(() =>
-      db.select({ id: suppliersTable.id })
-        .from(suppliersTable)
-        .where(eq(suppliersTable.id, supplierId)),
-    );
-    if (!supplier) {
-      res.status(400).json({ error: "The selected supplier does not exist." });
-      return;
-    }
-
-    const [account] = await withDbRetry(() =>
-      db.select({
-        id: netflixAccountsTable.id,
-        supplierId: netflixAccountsTable.supplierId,
-        email: netflixAccountsTable.email,
-      })
-        .from(netflixAccountsTable)
-        .where(eq(netflixAccountsTable.id, netflixAccountId)),
-    );
-    if (!account || account.supplierId !== supplierId) {
-      res.status(400).json({ error: "The Netflix account does not belong to the selected supplier." });
-      return;
-    }
-    if (account.email.trim().toLowerCase() !== email) {
-      res.status(400).json({ error: "The Netflix email must match the selected supplier account." });
-      return;
-    }
   }
 
   try {
     const id = pendingSubscriberId(panelId);
-    const [existing] = await withDbRetry(() =>
-      db.select().from(subscribersTable).where(eq(subscribersTable.id, id)),
-    );
+    type RegistrationOutcome =
+      | { ok: true; status: 200 | 201; code: string; netflixAccountId: number | null }
+      | { ok: false; status: 400 | 409; error: string };
 
-    let code: string;
-    if (existing) {
-      if (
+    const outcome = await db.transaction(async (tx): Promise<RegistrationOutcome> => {
+      if (supplierId !== null) {
+        const [supplier] = await tx.select({ id: suppliersTable.id })
+          .from(suppliersTable)
+          .where(eq(suppliersTable.id, supplierId))
+          .for("update");
+        if (!supplier) {
+          return { ok: false, status: 400, error: "The selected supplier does not exist." };
+        }
+      }
+
+      const [existing] = await tx.select()
+        .from(subscribersTable)
+        .where(eq(subscribersTable.id, id))
+        .for("update");
+
+      if (existing && (
         existing.name !== name ||
         existing.email !== email ||
         existing.expiryDate !== expiryDate ||
         existing.profileName !== profileName ||
-        existing.supplierId !== supplierId ||
-        existing.netflixAccountId !== netflixAccountId
-      ) {
-        res.status(409).json({ error: "This panel record is already linked to a different bot subscriber." });
-        return;
+        existing.supplierId !== supplierId
+      )) {
+        return {
+          ok: false,
+          status: 409,
+          error: "This panel record is already linked to a different bot subscriber.",
+        };
       }
-      if (!existing.code) {
-        res.status(409).json({ error: "The bot record has already been activated but its link is no longer available." });
-        return;
+      if (existing && !existing.code) {
+        return {
+          ok: false,
+          status: 409,
+          error: "The bot record has already been activated but its link is no longer available.",
+        };
       }
-      code = existing.code;
-    } else {
-      code = await generateUniqueCode();
-      await withDbRetry(() =>
-        db.insert(subscribersTable).values({
-          id,
-          code,
-          name,
-          email,
-          profileName,
-          expiryDate,
-          supplierId,
-          netflixAccountId,
-        }),
-      );
+
+      let resolvedNetflixAccountId: number | null = null;
+      if (supplierId !== null) {
+        let account: {
+          id: number;
+          supplierId: number;
+          email: string;
+        } | undefined;
+
+        if (netflixAccountId !== null) {
+          [account] = await tx.select({
+            id: netflixAccountsTable.id,
+            supplierId: netflixAccountsTable.supplierId,
+            email: netflixAccountsTable.email,
+          })
+            .from(netflixAccountsTable)
+            .where(eq(netflixAccountsTable.id, netflixAccountId))
+            .for("share");
+        } else {
+          if (existing?.netflixAccountId !== null && existing?.netflixAccountId !== undefined) {
+            [account] = await tx.select({
+              id: netflixAccountsTable.id,
+              supplierId: netflixAccountsTable.supplierId,
+              email: netflixAccountsTable.email,
+            })
+              .from(netflixAccountsTable)
+              .where(and(
+                eq(netflixAccountsTable.id, existing.netflixAccountId),
+                eq(netflixAccountsTable.supplierId, supplierId),
+                sql`lower(${netflixAccountsTable.email}) = ${email}`,
+              ))
+              .for("share");
+          }
+          if (!account) {
+            [account] = await tx.select({
+              id: netflixAccountsTable.id,
+              supplierId: netflixAccountsTable.supplierId,
+              email: netflixAccountsTable.email,
+            })
+              .from(netflixAccountsTable)
+              .where(and(
+                eq(netflixAccountsTable.supplierId, supplierId),
+                sql`lower(${netflixAccountsTable.email}) = ${email}`,
+              ))
+              .limit(1)
+              .for("share");
+          }
+        }
+
+        if (account && account.supplierId !== supplierId) {
+          return {
+            ok: false,
+            status: 400,
+            error: "The Netflix account does not belong to the selected supplier.",
+          };
+        }
+        if (account && account.email.trim().toLowerCase() !== email) {
+          return {
+            ok: false,
+            status: 400,
+            error: "The Netflix email must match the selected supplier account.",
+          };
+        }
+
+        if (!account) {
+          if (netflixAccountId !== null) {
+            return {
+              ok: false,
+              status: 400,
+              error: "The selected Netflix account does not exist.",
+            };
+          }
+          if (existing?.netflixAccountId !== null && existing?.netflixAccountId !== undefined) {
+            return {
+              ok: false,
+              status: 409,
+              error: "The existing bot subscriber is linked to a different Netflix account.",
+            };
+          }
+          const [createdAccount] = await tx.insert(netflixAccountsTable)
+            .values({ supplierId, email })
+            .returning({ id: netflixAccountsTable.id });
+          if (!createdAccount) {
+            throw new Error("Could not create the supplier Netflix account.");
+          }
+          resolvedNetflixAccountId = createdAccount.id;
+        } else {
+          resolvedNetflixAccountId = account.id;
+        }
+      }
+
+      if (existing) {
+        if (existing.netflixAccountId !== null &&
+            existing.netflixAccountId !== resolvedNetflixAccountId) {
+          return {
+            ok: false,
+            status: 409,
+            error: "This panel record is already linked to a different Netflix account.",
+          };
+        }
+        if (existing.netflixAccountId === null && resolvedNetflixAccountId !== null) {
+          await tx.update(subscribersTable)
+            .set({ netflixAccountId: resolvedNetflixAccountId, updatedAt: new Date() })
+            .where(eq(subscribersTable.id, id));
+        }
+        return {
+          ok: true,
+          status: 200,
+          code: existing.code!,
+          netflixAccountId: resolvedNetflixAccountId,
+        };
+      }
+
+      const code = await generateUniqueCode();
+      await tx.insert(subscribersTable).values({
+        id,
+        code,
+        name,
+        email,
+        profileName,
+        expiryDate,
+        supplierId,
+        netflixAccountId: resolvedNetflixAccountId,
+      });
+      return {
+        ok: true,
+        status: 201,
+        code,
+        netflixAccountId: resolvedNetflixAccountId,
+      };
+    });
+
+    if (!outcome.ok) {
+      res.status(outcome.status).json({ error: outcome.error });
+      return;
     }
 
     const { username } = await bot.telegram.getMe();
-    res.status(existing ? 200 : 201).json(RegisterBotPanelSubscriberResponse.parse({
-      code,
-      activationLink: `https://t.me/${username}?start=${encodeURIComponent(code)}`,
+    res.status(outcome.status).json(RegisterBotPanelSubscriberResponse.parse({
+      code: outcome.code,
+      activationLink: `https://t.me/${username}?start=${encodeURIComponent(outcome.code)}`,
+      netflixAccountId: outcome.netflixAccountId,
     }));
   } catch (error) {
     req.log?.error({ err: error }, "Failed to register subscriber from the subscription panel");

@@ -62,4 +62,5 @@ export const RegisterBotPanelSubscriberBody = zod.object({
 export const RegisterBotPanelSubscriberResponse = zod.object({
   code: zod.string(),
   activationLink: zod.string().url(),
+  netflixAccountId: zod.number().min(1).nullable(),
 });
