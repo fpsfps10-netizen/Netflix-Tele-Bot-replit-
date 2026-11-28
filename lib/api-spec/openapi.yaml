@@ -10,6 +10,8 @@ servers:
 tags:
   - name: health
     description: Health operations
+  - name: bot-panel
+    description: Secure operations used by the subscription panel
 paths:
   /healthz:
     get:
@@ -24,7 +26,70 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+  /bot-panel/suppliers:
+    get:
+      operationId: listBotPanelSuppliers
+      tags: [bot-panel]
+      summary: List suppliers and their Netflix accounts for the panel
+      security:
+        - FirebaseIdToken: []
+      responses:
+        "200":
+          description: Suppliers with safe account identifiers and emails
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/BotPanelSupplier"
+        "401":
+          description: Firebase token could not be verified
+        "403":
+          description: Firebase user is not an approved administrator
+        "503":
+          description: Bot panel access is not configured
+  /bot-panel/subscribers:
+    post:
+      operationId: registerBotPanelSubscriber
+      tags: [bot-panel]
+      summary: Register a pending subscriber and link its supplier account
+      security:
+        - FirebaseIdToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BotPanelSubscriberInput"
+      responses:
+        "200":
+          description: Existing pending registration returned idempotently
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BotPanelSubscriberResult"
+        "201":
+          description: Pending registration created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BotPanelSubscriberResult"
+        "400":
+          description: Invalid subscriber or supplier account
+        "401":
+          description: Firebase token could not be verified
+        "403":
+          description: Firebase user is not an approved administrator
+        "409":
+          description: Panel record conflicts with an existing registration
+        "503":
+          description: Bot panel access is not configured
 components:
+  securitySchemes:
+    FirebaseIdToken:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
   schemas:
     HealthStatus:
       type: object
@@ -33,4 +98,61 @@ components:
           type: string
       required:
         - status
+    BotPanelNetflixAccount:
+      type: object
+      properties:
+        id:
+          type: integer
+        email:
+          type: string
+      required: [id, email]
+    BotPanelSupplier:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        accounts:
+          type: array
+          items:
+            $ref: "#/components/schemas/BotPanelNetflixAccount"
+      required: [id, name, accounts]
+    BotPanelSubscriberInput:
+      type: object
+      properties:
+        panelId:
+          type: string
+          minLength: 1
+          maxLength: 200
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        email:
+          type: string
+          format: email
+          maxLength: 320
+        profileName:
+          type: string
+          maxLength: 200
+        expiryDate:
+          type: string
+          pattern: "^\\d{4}-\\d{2}-\\d{2}$"
+        supplierId:
+          type: [integer, "null"]
+          minimum: 1
+        netflixAccountId:
+          type: [integer, "null"]
+          minimum: 1
+      required: [panelId, name, email, profileName, expiryDate]
+    BotPanelSubscriberResult:
+      type: object
+      properties:
+        code:
+          type: string
+        activationLink:
+          type: string
+          format: uri
+      required: [code, activationLink]
 

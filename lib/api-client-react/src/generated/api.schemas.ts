@@ -8,3 +8,48 @@
 export interface HealthStatus {
   status: string;
 }
+
+export interface BotPanelNetflixAccount {
+  id: number;
+  email: string;
+}
+
+export interface BotPanelSupplier {
+  id: number;
+  name: string;
+  accounts: BotPanelNetflixAccount[];
+}
+
+export interface BotPanelSubscriberInput {
+  /**
+   * @minLength 1
+   * @maxLength 200
+   */
+  panelId: string;
+  /**
+   * @minLength 1
+   * @maxLength 200
+   */
+  name: string;
+  /** @maxLength 320 */
+  email: string;
+  /** @maxLength 200 */
+  profileName: string;
+  /** @pattern ^\d{4}-\d{2}-\d{2}$ */
+  expiryDate: string;
+  /**
+   * @minimum 1
+   * @nullable
+   */
+  supplierId?: number | null;
+  /**
+   * @minimum 1
+   * @nullable
+   */
+  netflixAccountId?: number | null;
+}
+
+export interface BotPanelSubscriberResult {
+  code: string;
+  activationLink: string;
+}

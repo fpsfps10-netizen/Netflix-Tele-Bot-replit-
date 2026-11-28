@@ -6,4 +6,8 @@
  * OpenAPI spec version: 0.1.0
  */
 
+export * from "./botPanelNetflixAccount";
+export * from "./botPanelSubscriberInput";
+export * from "./botPanelSubscriberResult";
+export * from "./botPanelSupplier";
 export * from "./healthStatus";

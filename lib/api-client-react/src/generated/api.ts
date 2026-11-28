@@ -5,18 +5,26 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import type {
+  MutationFunction,
   QueryFunction,
   QueryKey,
+  UseMutationOptions,
+  UseMutationResult,
   UseQueryOptions,
   UseQueryResult,
 } from "@tanstack/react-query";
 
-import type { HealthStatus } from "./api.schemas";
+import type {
+  BotPanelSubscriberInput,
+  BotPanelSubscriberResult,
+  BotPanelSupplier,
+  HealthStatus,
+} from "./api.schemas";
 
 import { customFetch } from "../custom-fetch";
-import type { ErrorType } from "../custom-fetch";
+import type { ErrorType, BodyType } from "../custom-fetch";
 
 type AwaitedInput<T> = PromiseLike<T> | T;
 
@@ -99,3 +107,168 @@ export function useHealthCheck<
 
   return { ...query, queryKey: queryOptions.queryKey };
 }
+
+/**
+ * @summary List suppliers and their Netflix accounts for the panel
+ */
+export const getListBotPanelSuppliersUrl = () => {
+  return `/api/bot-panel/suppliers`;
+};
+
+export const listBotPanelSuppliers = async (
+  options?: RequestInit,
+): Promise<BotPanelSupplier[]> => {
+  return customFetch<BotPanelSupplier[]>(getListBotPanelSuppliersUrl(), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getListBotPanelSuppliersQueryKey = () => {
+  return [`/api/bot-panel/suppliers`] as const;
+};
+
+export const getListBotPanelSuppliersQueryOptions = <
+  TData = Awaited<ReturnType<typeof listBotPanelSuppliers>>,
+  TError = ErrorType<void>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof listBotPanelSuppliers>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getListBotPanelSuppliersQueryKey();
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof listBotPanelSuppliers>>
+  > = ({ signal }) => listBotPanelSuppliers({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof listBotPanelSuppliers>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type ListBotPanelSuppliersQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listBotPanelSuppliers>>
+>;
+export type ListBotPanelSuppliersQueryError = ErrorType<void>;
+
+/**
+ * @summary List suppliers and their Netflix accounts for the panel
+ */
+
+export function useListBotPanelSuppliers<
+  TData = Awaited<ReturnType<typeof listBotPanelSuppliers>>,
+  TError = ErrorType<void>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof listBotPanelSuppliers>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getListBotPanelSuppliersQueryOptions(options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Register a pending subscriber and link its supplier account
+ */
+export const getRegisterBotPanelSubscriberUrl = () => {
+  return `/api/bot-panel/subscribers`;
+};
+
+export const registerBotPanelSubscriber = async (
+  botPanelSubscriberInput: BotPanelSubscriberInput,
+  options?: RequestInit,
+): Promise<BotPanelSubscriberResult> => {
+  return customFetch<BotPanelSubscriberResult>(
+    getRegisterBotPanelSubscriberUrl(),
+    {
+      ...options,
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...options?.headers },
+      body: JSON.stringify(botPanelSubscriberInput),
+    },
+  );
+};
+
+export const getRegisterBotPanelSubscriberMutationOptions = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof registerBotPanelSubscriber>>,
+    TError,
+    { data: BodyType<BotPanelSubscriberInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof registerBotPanelSubscriber>>,
+  TError,
+  { data: BodyType<BotPanelSubscriberInput> },
+  TContext
+> => {
+  const mutationKey = ["registerBotPanelSubscriber"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof registerBotPanelSubscriber>>,
+    { data: BodyType<BotPanelSubscriberInput> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return registerBotPanelSubscriber(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type RegisterBotPanelSubscriberMutationResult = NonNullable<
+  Awaited<ReturnType<typeof registerBotPanelSubscriber>>
+>;
+export type RegisterBotPanelSubscriberMutationBody =
+  BodyType<BotPanelSubscriberInput>;
+export type RegisterBotPanelSubscriberMutationError = ErrorType<void>;
+
+/**
+ * @summary Register a pending subscriber and link its supplier account
+ */
+export const useRegisterBotPanelSubscriber = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof registerBotPanelSubscriber>>,
+    TError,
+    { data: BodyType<BotPanelSubscriberInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof registerBotPanelSubscriber>>,
+  TError,
+  { data: BodyType<BotPanelSubscriberInput> },
+  TContext
+> => {
+  return useMutation(getRegisterBotPanelSubscriberMutationOptions(options));
+};

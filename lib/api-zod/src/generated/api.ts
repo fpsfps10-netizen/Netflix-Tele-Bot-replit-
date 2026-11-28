@@ -14,3 +14,52 @@ import * as zod from "zod";
 export const HealthCheckResponse = zod.object({
   status: zod.string(),
 });
+
+/**
+ * @summary List suppliers and their Netflix accounts for the panel
+ */
+export const ListBotPanelSuppliersResponseItem = zod.object({
+  id: zod.number(),
+  name: zod.string(),
+  accounts: zod.array(
+    zod.object({
+      id: zod.number(),
+      email: zod.string(),
+    }),
+  ),
+});
+export const ListBotPanelSuppliersResponse = zod.array(
+  ListBotPanelSuppliersResponseItem,
+);
+
+/**
+ * @summary Register a pending subscriber and link its supplier account
+ */
+export const registerBotPanelSubscriberBodyPanelIdMax = 200;
+
+export const registerBotPanelSubscriberBodyNameMax = 200;
+
+export const registerBotPanelSubscriberBodyEmailMax = 320;
+
+export const registerBotPanelSubscriberBodyProfileNameMax = 200;
+
+export const registerBotPanelSubscriberBodyExpiryDateRegExp = new RegExp(
+  "^\\d{4}-\\d{2}-\\d{2}$",
+);
+
+export const RegisterBotPanelSubscriberBody = zod.object({
+  panelId: zod.string().min(1).max(registerBotPanelSubscriberBodyPanelIdMax),
+  name: zod.string().min(1).max(registerBotPanelSubscriberBodyNameMax),
+  email: zod.string().email().max(registerBotPanelSubscriberBodyEmailMax),
+  profileName: zod.string().max(registerBotPanelSubscriberBodyProfileNameMax),
+  expiryDate: zod
+    .string()
+    .regex(registerBotPanelSubscriberBodyExpiryDateRegExp),
+  supplierId: zod.number().min(1).nullish(),
+  netflixAccountId: zod.number().min(1).nullish(),
+});
+
+export const RegisterBotPanelSubscriberResponse = zod.object({
+  code: zod.string(),
+  activationLink: zod.string().url(),
+});

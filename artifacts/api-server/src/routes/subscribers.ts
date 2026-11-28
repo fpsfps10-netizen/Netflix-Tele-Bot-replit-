@@ -1,9 +1,14 @@
-import { Router } from "express";
+import { Router, type Request, type Response } from "express";
 import { createHash } from "node:crypto";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { db, withDbRetry } from "@workspace/db";
-import { subscribersTable, updateSubscriberSchema, netflixAccountsTable } from "@workspace/db";
+import { subscribersTable, updateSubscriberSchema, netflixAccountsTable, suppliersTable } from "@workspace/db";
 import { eq } from "drizzle-orm";
+import {
+  ListBotPanelSuppliersResponse,
+  RegisterBotPanelSubscriberBody,
+  RegisterBotPanelSubscriberResponse,
+} from "@workspace/api-zod";
 import { generateUniqueCode } from "../lib/subscriber-codes.js";
 import { bot } from "../lib/bot.js";
 
@@ -46,34 +51,136 @@ async function isAuthorizedPanelAdmin(authorization: string | undefined): Promis
   return payload.email_verified === true && allowedEmails.includes(email);
 }
 
-router.post("/bot-panel/subscribers", async (req, res) => {
+async function requirePanelAdmin(
+  req: Request,
+  res: Response,
+): Promise<boolean> {
   if (!process.env.FIREBASE_ADMIN_EMAILS?.trim()) {
-    return res.status(503).json({ error: "Bot panel access is not configured." });
+    res.status(503).json({ error: "Bot panel access is not configured." });
+    return false;
   }
 
   try {
     if (!(await isAuthorizedPanelAdmin(req.header("authorization")))) {
-      return res.status(403).json({ error: "Only the approved Firebase administrator can register bot subscribers." });
+      res.status(403).json({ error: "Only the approved Firebase administrator can use the subscription panel." });
+      return false;
     }
   } catch {
-    return res.status(401).json({ error: "Firebase sign-in could not be verified. Sign in again and retry." });
+    res.status(401).json({ error: "Firebase sign-in could not be verified. Sign in again and retry." });
+    return false;
   }
 
-  const body = req.body as Record<string, unknown>;
-  const panelId = typeof body.panelId === "string" ? body.panelId.trim() : "";
-  const name = typeof body.name === "string" ? body.name.trim() : "";
-  const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
-  const profileName = typeof body.profileName === "string" ? body.profileName.trim() : "";
-  const expiryDate = typeof body.expiryDate === "string" ? body.expiryDate.trim() : "";
+  return true;
+}
+
+router.get("/bot-panel/suppliers", async (req, res): Promise<void> => {
+  if (!(await requirePanelAdmin(req, res))) return;
+
+  try {
+    const [suppliers, accounts] = await Promise.all([
+      withDbRetry(() =>
+        db.select({ id: suppliersTable.id, name: suppliersTable.name })
+          .from(suppliersTable)
+          .orderBy(suppliersTable.name),
+      ),
+      withDbRetry(() =>
+        db.select({
+          id: netflixAccountsTable.id,
+          supplierId: netflixAccountsTable.supplierId,
+          email: netflixAccountsTable.email,
+        })
+          .from(netflixAccountsTable)
+          .orderBy(netflixAccountsTable.email),
+      ),
+    ]);
+
+    const accountsBySupplier = new Map<number, Array<{ id: number; email: string }>>();
+    for (const account of accounts) {
+      const supplierAccounts = accountsBySupplier.get(account.supplierId) ?? [];
+      supplierAccounts.push({ id: account.id, email: account.email });
+      accountsBySupplier.set(account.supplierId, supplierAccounts);
+    }
+
+    res.json(ListBotPanelSuppliersResponse.parse(
+      suppliers.map((supplier) => ({
+        ...supplier,
+        accounts: accountsBySupplier.get(supplier.id) ?? [],
+      })),
+    ));
+  } catch (error) {
+    req.log?.error({ err: error }, "Failed to list suppliers for the subscription panel");
+    res.status(500).json({ error: "Could not load suppliers. Please retry." });
+  }
+});
+
+router.post("/bot-panel/subscribers", async (req, res): Promise<void> => {
+  if (!(await requirePanelAdmin(req, res))) return;
+
+  const parsedBody = RegisterBotPanelSubscriberBody.safeParse(req.body);
+  if (!parsedBody.success) {
+    res.status(400).json({ error: parsedBody.error.flatten() });
+    return;
+  }
+
+  const panelId = parsedBody.data.panelId.trim();
+  const name = parsedBody.data.name.trim();
+  const email = parsedBody.data.email.trim().toLowerCase();
+  const profileName = parsedBody.data.profileName.trim();
+  const expiryDate = parsedBody.data.expiryDate.trim();
+  const supplierId = parsedBody.data.supplierId ?? null;
+  const netflixAccountId = parsedBody.data.netflixAccountId ?? null;
 
   if (
     !panelId || panelId.length > 200 ||
     !name || name.length > 200 ||
-    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 320 ||
     profileName.length > 200 ||
     !isValidDate(expiryDate)
   ) {
-    return res.status(400).json({ error: "Enter a customer name, valid Netflix email, and valid expiry date." });
+    res.status(400).json({ error: "Enter a customer name and valid expiry date." });
+    return;
+  }
+
+  if (
+    (supplierId !== null && (!Number.isSafeInteger(supplierId) || supplierId < 1)) ||
+    (netflixAccountId !== null && (!Number.isSafeInteger(netflixAccountId) || netflixAccountId < 1))
+  ) {
+    res.status(400).json({ error: "Choose a valid supplier and Netflix account." });
+    return;
+  }
+
+  if ((supplierId === null) !== (netflixAccountId === null)) {
+    res.status(400).json({ error: "Choose both a supplier and one of its Netflix accounts." });
+    return;
+  }
+
+  if (supplierId !== null && netflixAccountId !== null) {
+    const [supplier] = await withDbRetry(() =>
+      db.select({ id: suppliersTable.id })
+        .from(suppliersTable)
+        .where(eq(suppliersTable.id, supplierId)),
+    );
+    if (!supplier) {
+      res.status(400).json({ error: "The selected supplier does not exist." });
+      return;
+    }
+
+    const [account] = await withDbRetry(() =>
+      db.select({
+        id: netflixAccountsTable.id,
+        supplierId: netflixAccountsTable.supplierId,
+        email: netflixAccountsTable.email,
+      })
+        .from(netflixAccountsTable)
+        .where(eq(netflixAccountsTable.id, netflixAccountId)),
+    );
+    if (!account || account.supplierId !== supplierId) {
+      res.status(400).json({ error: "The Netflix account does not belong to the selected supplier." });
+      return;
+    }
+    if (account.email.trim().toLowerCase() !== email) {
+      res.status(400).json({ error: "The Netflix email must match the selected supplier account." });
+      return;
+    }
   }
 
   try {
@@ -88,12 +195,16 @@ router.post("/bot-panel/subscribers", async (req, res) => {
         existing.name !== name ||
         existing.email !== email ||
         existing.expiryDate !== expiryDate ||
-        existing.profileName !== profileName
+        existing.profileName !== profileName ||
+        existing.supplierId !== supplierId ||
+        existing.netflixAccountId !== netflixAccountId
       ) {
-        return res.status(409).json({ error: "This panel record is already linked to a different bot subscriber." });
+        res.status(409).json({ error: "This panel record is already linked to a different bot subscriber." });
+        return;
       }
       if (!existing.code) {
-        return res.status(409).json({ error: "The bot record has already been activated but its link is no longer available." });
+        res.status(409).json({ error: "The bot record has already been activated but its link is no longer available." });
+        return;
       }
       code = existing.code;
     } else {
@@ -106,18 +217,20 @@ router.post("/bot-panel/subscribers", async (req, res) => {
           email,
           profileName,
           expiryDate,
+          supplierId,
+          netflixAccountId,
         }),
       );
     }
 
     const { username } = await bot.telegram.getMe();
-    return res.status(existing ? 200 : 201).json({
+    res.status(existing ? 200 : 201).json(RegisterBotPanelSubscriberResponse.parse({
       code,
       activationLink: `https://t.me/${username}?start=${encodeURIComponent(code)}`,
-    });
+    }));
   } catch (error) {
     req.log?.error({ err: error }, "Failed to register subscriber from the subscription panel");
-    return res.status(500).json({ error: "Could not register this customer in the bot. Please retry." });
+    res.status(500).json({ error: "Could not register this customer in the bot. Please retry." });
   }
 });
 
