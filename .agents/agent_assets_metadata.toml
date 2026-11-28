@@ -14,3 +14,17 @@ mtime_ms = 1795825291400
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:253fb8e4-0a66-43e6-8a77-6fd7480851e6/cf93d9d8-0a69-4c90-a377-3333761c928f/591410df-541b-4d72-8f3f-6dacc71886ee"
 storage_version_token = "1795825410560433"
 content_type = "text/html"
+
+[[outputs]]
+id = "HDavzFmoEam36WYWpVeg-"
+uri = "file://attached_assets/0_index_1795828497290.html"
+type = "html"
+title = "لوحة Netlify الحالية بعد إصلاح ربط المورد"
+description = "النسخة المحدثة من ملف HTML الحالي. ترسل معرّفات المورد والحساب كأرقام، تحفظ معرّف الحساب الذي يعيده API، ولا ترسل كلمة المرور إلى البوت."
+logical_id = "b680523f-8d6a-4af3-a190-435d063f3402"
+content_hash = "sha256:0664af8de141032c49a16f8c92bb6e42263e618fb005582aba5ba7677460c7c2"
+size = 189629
+mtime_ms = 1795828543756
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:253fb8e4-0a66-43e6-8a77-6fd7480851e6/b680523f-8d6a-4af3-a190-435d063f3402/45859890-2b14-4156-8c65-7be2698983ed"
+storage_version_token = "1795828633270880"
+content_type = "text/html"
