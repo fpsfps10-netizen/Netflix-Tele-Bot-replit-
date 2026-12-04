@@ -1,10 +1,10 @@
 import { Telegraf, Markup, Context } from "telegraf";
 import { db, withDbRetry } from "@workspace/db";
 import { subscribersTable, suppliersTable, netflixAccountsTable } from "@workspace/db";
-import { eq, ilike, or, count, ne, desc } from "drizzle-orm";
+import { eq, ilike, inArray, or, count, ne, desc } from "drizzle-orm";
 import { logger } from "./logger.js";
 import { registerRenewals, RENEWALS_LABEL } from "./bot-renewals.js";
-import { todayInAlgiers, validDate } from "./renewal-policy.js";
+import { isDateExpired, todayInAlgiers, validDate } from "./renewal-policy.js";
 import { registerRenewalRequests, REQUEST_RENEWAL_LABEL, requestRenewalButton } from "./bot-renewal-requests.js";
 import { registerAccountRequests, ADD_EMAIL_LABEL, EMAIL_REQUESTS_LABEL } from "./bot-account-requests.js";
 import { replyWithLongText } from "./telegram-text.js";
@@ -957,21 +957,61 @@ export async function sendCodeToUser(
     db.select().from(subscribersTable).where(eq(subscribersTable.email, email)),
   );
 
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
+  const today = todayInAlgiers();
+  const linkedAccountIds = [
+    ...new Set(
+      users
+        .map((user) => user.netflixAccountId)
+        .filter((id): id is number => id != null),
+    ),
+  ];
+  const accountRecords = await (async () => {
+    try {
+      const accountsForEmail = await withDbRetry(() =>
+        db.select().from(netflixAccountsTable).where(eq(netflixAccountsTable.email, email)),
+      );
+      const linkedAccounts = linkedAccountIds.length
+        ? await withDbRetry(() =>
+            db.select().from(netflixAccountsTable).where(inArray(netflixAccountsTable.id, linkedAccountIds)),
+          )
+        : [];
+      return [...new Map([...accountsForEmail, ...linkedAccounts].map((account) => [account.id, account])).values()];
+    } catch (err) {
+      logger.warn({ email, err }, "Code delivery skipped because account expiry could not be verified");
+      return null;
+    }
+  })();
+  if (!accountRecords) return;
+  const accountsForEmail = accountRecords.filter((account) => account.email === email);
+  const accountsById = new Map(accountRecords.map((account) => [account.id, account]));
+  const accountIsExpired = (account: (typeof accountRecords)[number]) =>
+    !!account.expiryDate &&
+    (!validDate(account.expiryDate) || isDateExpired(account.expiryDate, today));
 
   // Track chat IDs already messaged so a person who is both subscriber and
   // supplier on the same account doesn't get the code twice.
   const notifiedChatIds = new Set<number>();
 
   for (const user of users) {
-    if (!user.expiryDate) {
-      logger.info({ userId: user.id }, "Skipping unactivated subscriber");
+    if (!validDate(user.expiryDate)) {
+      logger.info({ userId: user.id }, "Skipping subscriber without a valid expiry date");
       continue;
     }
-    const expiry = new Date(user.expiryDate);
-    expiry.setHours(0, 0, 0, 0);
-    if (expiry < today) {
+    const associatedAccounts = user.netflixAccountId != null
+      ? [accountsById.get(user.netflixAccountId)].filter(
+          (account): account is (typeof accountRecords)[number] => account != null,
+        )
+      : accountsForEmail.filter(
+          (account) => user.supplierId == null || account.supplierId === user.supplierId,
+        );
+    if (associatedAccounts.length > 0 && associatedAccounts.every(accountIsExpired)) {
+      logger.info(
+        { userId: user.id, email },
+        "Skipping subscriber because the linked Netflix account is expired",
+      );
+      continue;
+    }
+    if (isDateExpired(user.expiryDate, today)) {
       logger.info({ userId: user.id }, "Skipping expired subscriber");
       continue;
     }
@@ -1049,16 +1089,25 @@ export async function sendCodeToUser(
 
   // ── Also notify the supplier(s) who own the Netflix account for this email ──
   try {
-    const accounts = await withDbRetry(() =>
-      db
-        .select()
-        .from(netflixAccountsTable)
-        .where(eq(netflixAccountsTable.email, email)),
-    );
-
+    const eligibleAccounts = accountsForEmail.filter((account) => {
+      if (!account.expiryDate) return true;
+      if (!validDate(account.expiryDate) || isDateExpired(account.expiryDate, today)) {
+        logger.info(
+          {
+            accountId: account.id,
+            supplierId: account.supplierId,
+            email,
+            expiryDate: account.expiryDate,
+          },
+          "Skipping code notification for expired or invalid Netflix account",
+        );
+        return false;
+      }
+      return true;
+    });
     const supplierIds = [
       ...new Set(
-        accounts
+        eligibleAccounts
           .map((a) => a.supplierId)
           .filter((id): id is number => id != null),
       ),

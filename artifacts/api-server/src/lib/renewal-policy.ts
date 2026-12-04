@@ -10,6 +10,13 @@ export function validDate(value: string | null | undefined): value is string {
     new Date(value).toISOString().slice(0, 10) === value;
 }
 
+export function isDateExpired(
+  value: string | null | undefined,
+  today = todayInAlgiers(),
+): boolean {
+  return validDate(value) && value < today;
+}
+
 export function renewalAllowed(
   subscriberExpiry: string, accountExpiry: string | null,
   today = todayInAlgiers(),
