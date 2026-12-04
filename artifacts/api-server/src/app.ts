@@ -12,8 +12,12 @@ const botPanelOrigins = new Set([
   "https://bespoke-quokka-080074.netlify.app",
   "https://fastidious-platypus-713aba.netlify.app",
 ]);
-const deactivateBotPanelOrigins = new Set([
+const restrictedBotPanelOrigins = new Set([
   "https://bespoke-quokka-080074.netlify.app",
+]);
+const restrictedBotPanelRoutes = new Set([
+  "/api/bot-panel/subscribers/deactivate",
+  "/api/bot-panel/subscribers/renew",
 ]);
 
 app.use(
@@ -36,11 +40,10 @@ app.use(
   }),
 );
 app.use((req, res, next) => {
-  const allowedOrigins =
-    req.path.replace(/\/+$/, "").toLowerCase() ===
-    "/api/bot-panel/subscribers/deactivate"
-      ? deactivateBotPanelOrigins
-      : botPanelOrigins;
+  const normalizedPath = req.path.replace(/\/+$/, "").toLowerCase();
+  const allowedOrigins = restrictedBotPanelRoutes.has(normalizedPath)
+    ? restrictedBotPanelOrigins
+    : botPanelOrigins;
   return cors({
     origin: (origin, callback) => {
       callback(null, Boolean(origin && allowedOrigins.has(origin)));

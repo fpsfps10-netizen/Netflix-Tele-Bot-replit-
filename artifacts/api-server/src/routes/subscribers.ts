@@ -406,6 +406,51 @@ router.post("/bot-panel/subscribers/deactivate", async (req, res): Promise<void>
   }
 });
 
+router.post("/bot-panel/subscribers/renew", async (req, res): Promise<void> => {
+  if (!(await requirePanelAdmin(req, res, 403))) return;
+
+  const body = req.body;
+  if (
+    !body ||
+    typeof body !== "object" ||
+    Array.isArray(body) ||
+    Object.keys(body).length !== 2 ||
+    typeof body.panelId !== "string" ||
+    !body.panelId.trim() ||
+    body.panelId.trim().length > 200 ||
+    typeof body.expiryDate !== "string" ||
+    !isValidDate(body.expiryDate)
+  ) {
+    res.status(400).json({
+      error: "يجب إرسال panelId غير فارغ وexpiryDate بصيغة YYYY-MM-DD فقط.",
+    });
+    return;
+  }
+
+  const panelId = body.panelId.trim();
+  const expiryDate = body.expiryDate;
+  const subscriberId = pendingSubscriberId(panelId);
+
+  try {
+    const [updatedSubscriber] = await withDbRetry(() =>
+      db.update(subscribersTable)
+        .set({ expiryDate })
+        .where(eq(subscribersTable.id, subscriberId))
+        .returning({ id: subscribersTable.id }),
+    );
+
+    if (!updatedSubscriber) {
+      res.status(404).json({ error: "لم يتم العثور على اشتراك مرتبط بهذا panelId." });
+      return;
+    }
+
+    res.json({ ok: true, expiryDate });
+  } catch (error) {
+    req.log?.error({ err: error }, "Failed to renew subscriber from the subscription panel");
+    res.status(500).json({ error: "تعذر تحديث تاريخ انتهاء اشتراك الزبون." });
+  }
+});
+
 router.get("/subscribers", async (req, res) => {
   const users = await db
     .select({
