@@ -6,19 +6,13 @@ import { fileURLToPath } from "url";
 import fs from "fs";
 import router from "./routes";
 import { logger } from "./lib/logger";
+import {
+  botPanelOrigins,
+  restrictedBotPanelOrigins,
+  restrictedBotPanelRoutes,
+} from "./lib/bot-panel-origins.js";
 
 const app: Express = express();
-const botPanelOrigins = new Set([
-  "https://bespoke-quokka-080074.netlify.app",
-  "https://fastidious-platypus-713aba.netlify.app",
-]);
-const restrictedBotPanelOrigins = new Set([
-  "https://bespoke-quokka-080074.netlify.app",
-]);
-const restrictedBotPanelRoutes = new Set([
-  "/api/bot-panel/subscribers/deactivate",
-  "/api/bot-panel/subscribers/renew",
-]);
 
 app.use(
   pinoHttp({

@@ -20,6 +20,9 @@ import type {
   BotPanelSubscriberInput,
   BotPanelSubscriberResult,
   BotPanelSupplier,
+  CustomerPortalCodeState,
+  CustomerPortalLinkInput,
+  CustomerPortalLinkResult,
   HealthStatus,
 } from "./api.schemas";
 
@@ -272,3 +275,168 @@ export const useRegisterBotPanelSubscriber = <
 > => {
   return useMutation(getRegisterBotPanelSubscriberMutationOptions(options));
 };
+
+/**
+ * @summary Create or replace a customer's private code-portal link
+ */
+export const getCreateCustomerPortalLinkUrl = () => {
+  return `/api/bot-panel/subscribers/customer-portal-link`;
+};
+
+export const createCustomerPortalLink = async (
+  customerPortalLinkInput: CustomerPortalLinkInput,
+  options?: RequestInit,
+): Promise<CustomerPortalLinkResult> => {
+  return customFetch<CustomerPortalLinkResult>(
+    getCreateCustomerPortalLinkUrl(),
+    {
+      ...options,
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...options?.headers },
+      body: JSON.stringify(customerPortalLinkInput),
+    },
+  );
+};
+
+export const getCreateCustomerPortalLinkMutationOptions = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createCustomerPortalLink>>,
+    TError,
+    { data: BodyType<CustomerPortalLinkInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof createCustomerPortalLink>>,
+  TError,
+  { data: BodyType<CustomerPortalLinkInput> },
+  TContext
+> => {
+  const mutationKey = ["createCustomerPortalLink"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof createCustomerPortalLink>>,
+    { data: BodyType<CustomerPortalLinkInput> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return createCustomerPortalLink(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type CreateCustomerPortalLinkMutationResult = NonNullable<
+  Awaited<ReturnType<typeof createCustomerPortalLink>>
+>;
+export type CreateCustomerPortalLinkMutationBody =
+  BodyType<CustomerPortalLinkInput>;
+export type CreateCustomerPortalLinkMutationError = ErrorType<void>;
+
+/**
+ * @summary Create or replace a customer's private code-portal link
+ */
+export const useCreateCustomerPortalLink = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createCustomerPortalLink>>,
+    TError,
+    { data: BodyType<CustomerPortalLinkInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof createCustomerPortalLink>>,
+  TError,
+  { data: BodyType<CustomerPortalLinkInput> },
+  TContext
+> => {
+  return useMutation(getCreateCustomerPortalLinkMutationOptions(options));
+};
+
+/**
+ * @summary Read the latest temporary Netflix code for a subscriber
+ */
+export const getGetCustomerPortalCodeUrl = () => {
+  return `/api/customer-portal`;
+};
+
+export const getCustomerPortalCode = async (
+  options?: RequestInit,
+): Promise<CustomerPortalCodeState> => {
+  return customFetch<CustomerPortalCodeState>(getGetCustomerPortalCodeUrl(), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetCustomerPortalCodeQueryKey = () => {
+  return [`/api/customer-portal`] as const;
+};
+
+export const getGetCustomerPortalCodeQueryOptions = <
+  TData = Awaited<ReturnType<typeof getCustomerPortalCode>>,
+  TError = ErrorType<void>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof getCustomerPortalCode>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetCustomerPortalCodeQueryKey();
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getCustomerPortalCode>>
+  > = ({ signal }) => getCustomerPortalCode({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getCustomerPortalCode>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetCustomerPortalCodeQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getCustomerPortalCode>>
+>;
+export type GetCustomerPortalCodeQueryError = ErrorType<void>;
+
+/**
+ * @summary Read the latest temporary Netflix code for a subscriber
+ */
+
+export function useGetCustomerPortalCode<
+  TData = Awaited<ReturnType<typeof getCustomerPortalCode>>,
+  TError = ErrorType<void>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof getCustomerPortalCode>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetCustomerPortalCodeQueryOptions(options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}

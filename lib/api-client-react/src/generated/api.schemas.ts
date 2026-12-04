@@ -58,3 +58,30 @@ export interface BotPanelSubscriberResult {
    */
   netflixAccountId: number | null;
 }
+
+export interface CustomerPortalLinkInput {
+  /**
+   * @minLength 1
+   * @maxLength 200
+   */
+  panelId: string;
+}
+
+export interface CustomerPortalLinkResult {
+  url: string;
+  /** @pattern ^\d{4}-\d{2}-\d{2}$ */
+  expiryDate: string;
+}
+
+export interface CustomerPortalCodeState {
+  subscriberName: string;
+  expiryDate: string;
+  /** @nullable */
+  code: string | null;
+  /** @nullable */
+  codeLink: string | null;
+  /** @nullable */
+  codeReceivedAt: string | null;
+  /** @nullable */
+  codeExpiresAt: string | null;
+}

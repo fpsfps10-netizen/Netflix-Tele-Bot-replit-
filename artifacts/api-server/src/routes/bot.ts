@@ -46,14 +46,10 @@ router.post("/bot/webhook", async (req, res) => {
 
       req.log.info(
         {
-          to: req.body.to,
           hasCode: !!code,
-          code: code ?? null,
           hasLink: !!getCodeLink,
-          link: getCodeLink ?? null,
-          contentSnippet: content.slice(0, 500),
         },
-        "Email webhook received",
+        "Netflix verification email received",
       );
 
       await sendCodeToUser(req.body.to, code ?? null, getCodeLink);
@@ -63,8 +59,8 @@ router.post("/bot/webhook", async (req, res) => {
     if (req.body?.update_id) {
       await bot.handleUpdate(req.body);
     }
-  } catch (e) {
-    req.log.error({ err: e }, "Bot webhook error");
+  } catch {
+    req.log.error("Bot webhook failed to process an incoming update");
   }
   return res.status(200).send("OK");
 });

@@ -9,6 +9,7 @@ import { registerRenewalRequests, REQUEST_RENEWAL_LABEL, requestRenewalButton } 
 import { registerAccountRequests, ADD_EMAIL_LABEL, EMAIL_REQUESTS_LABEL } from "./bot-account-requests.js";
 import { replyWithLongText } from "./telegram-text.js";
 import { generateUniqueCode } from "./subscriber-codes.js";
+import { storeCustomerPortalCode } from "./customer-portal.js";
 
 const WHATSAPP_LINK = "https://wa.me/213555862000";
 const DASHBOARD_URL = "https://netflix-tele-bot--fpsfps10.replit.app";
@@ -1014,6 +1015,15 @@ export async function sendCodeToUser(
     if (isDateExpired(user.expiryDate, today)) {
       logger.info({ userId: user.id }, "Skipping expired subscriber");
       continue;
+    }
+
+    try {
+      await storeCustomerPortalCode(user.id, code, tvLink);
+    } catch {
+      logger.warn(
+        { userId: user.id },
+        "Could not save a Netflix verification message to the customer portal",
+      );
     }
 
     try {

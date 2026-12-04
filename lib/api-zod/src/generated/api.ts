@@ -64,3 +64,35 @@ export const RegisterBotPanelSubscriberResponse = zod.object({
   activationLink: zod.string().url(),
   netflixAccountId: zod.number().min(1).nullable(),
 });
+
+/**
+ * @summary Create or replace a customer's private code-portal link
+ */
+export const createCustomerPortalLinkBodyPanelIdMax = 200;
+
+export const CreateCustomerPortalLinkBody = zod.object({
+  panelId: zod.string().min(1).max(createCustomerPortalLinkBodyPanelIdMax),
+});
+
+export const createCustomerPortalLinkResponseExpiryDateRegExp = new RegExp(
+  "^\\d{4}-\\d{2}-\\d{2}$",
+);
+
+export const CreateCustomerPortalLinkResponse = zod.object({
+  url: zod.string().url(),
+  expiryDate: zod
+    .string()
+    .regex(createCustomerPortalLinkResponseExpiryDateRegExp),
+});
+
+/**
+ * @summary Read the latest temporary Netflix code for a subscriber
+ */
+export const GetCustomerPortalCodeResponse = zod.object({
+  subscriberName: zod.string(),
+  expiryDate: zod.string(),
+  code: zod.string().nullable(),
+  codeLink: zod.string().nullable(),
+  codeReceivedAt: zod.coerce.date().nullable(),
+  codeExpiresAt: zod.coerce.date().nullable(),
+});

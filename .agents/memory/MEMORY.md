@@ -5,3 +5,4 @@
 - [t.me blocked fallback](tme-blocked-fallback.md) — some Algerian ISPs block the t.me website; subscribers can activate by sending their MRN code as a plain message instead.
 - [Supplier renewal permission](supplier-renewal.md) — supplier renewal is conditional on the owner first renewing the relevant account.
 - [Supplier email approval](account-request-approval.md) — owner approval gates supplier-requested email association and code delivery, not renewal.
+- [Drizzle push safety](drizzle-push-safety.md) — if push proposes truncating subscribers for a pre-existing constraint, do not force it; inspect and apply only the intended additive schema change.

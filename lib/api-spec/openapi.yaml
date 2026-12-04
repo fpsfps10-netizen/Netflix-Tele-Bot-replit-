@@ -84,12 +84,62 @@ paths:
           description: Panel record conflicts with an existing registration
         "503":
           description: Bot panel access is not configured
+  /bot-panel/subscribers/customer-portal-link:
+    post:
+      operationId: createCustomerPortalLink
+      tags: [bot-panel]
+      summary: Create or replace a customer's private code-portal link
+      security:
+        - FirebaseIdToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CustomerPortalLinkInput"
+      responses:
+        "200":
+          description: Link created for an existing subscriber
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomerPortalLinkResult"
+        "400":
+          description: Invalid panel identifier
+        "401":
+          description: Firebase token could not be verified
+        "403":
+          description: Firebase user is not an approved administrator
+        "404":
+          description: Subscriber was not found
+  /customer-portal:
+    get:
+      operationId: getCustomerPortalCode
+      tags: [customer-portal]
+      summary: Read the latest temporary Netflix code for a subscriber
+      security:
+        - CustomerPortalToken: []
+      responses:
+        "200":
+          description: Subscription status and latest available code
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomerPortalCodeState"
+        "403":
+          description: Subscription or linked Netflix account is inactive
+        "404":
+          description: Portal link is invalid or has been replaced
 components:
   securitySchemes:
     FirebaseIdToken:
       type: http
       scheme: bearer
       bearerFormat: JWT
+    CustomerPortalToken:
+      type: http
+      scheme: bearer
+      bearerFormat: opaque
   schemas:
     HealthStatus:
       type: object
@@ -158,4 +208,47 @@ components:
           type: [integer, "null"]
           minimum: 1
       required: [code, activationLink, netflixAccountId]
+    CustomerPortalLinkInput:
+      type: object
+      additionalProperties: false
+      properties:
+        panelId:
+          type: string
+          minLength: 1
+          maxLength: 200
+      required: [panelId]
+    CustomerPortalLinkResult:
+      type: object
+      properties:
+        url:
+          type: string
+          format: uri
+        expiryDate:
+          type: string
+          pattern: "^\\d{4}-\\d{2}-\\d{2}$"
+      required: [url, expiryDate]
+    CustomerPortalCodeState:
+      type: object
+      properties:
+        subscriberName:
+          type: string
+        expiryDate:
+          type: string
+        code:
+          type: [string, "null"]
+        codeLink:
+          type: [string, "null"]
+        codeReceivedAt:
+          type: ["string", "null"]
+          format: date-time
+        codeExpiresAt:
+          type: ["string", "null"]
+          format: date-time
+      required:
+        - subscriberName
+        - expiryDate
+        - code
+        - codeLink
+        - codeReceivedAt
+        - codeExpiresAt
 

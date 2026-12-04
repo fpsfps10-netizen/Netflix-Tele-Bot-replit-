@@ -4,6 +4,7 @@ import botRouter from "./bot";
 import subscribersRouter from "./subscribers";
 import suppliersRouter from "./suppliers";
 import netflixAccountsRouter from "./netflix-accounts";
+import customerPortalRouter from "./customer-portal";
 
 const router: IRouter = Router();
 
@@ -12,5 +13,6 @@ router.use(botRouter);
 router.use(subscribersRouter);
 router.use(suppliersRouter);
 router.use(netflixAccountsRouter);
+router.use(customerPortalRouter);
 
 export default router;

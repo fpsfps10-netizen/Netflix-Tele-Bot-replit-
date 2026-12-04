@@ -11,12 +11,13 @@ A Telegram bot + web admin dashboard for managing Netflix shared-account subscri
 
 ### Shared Libraries
 - **`lib/db`** — Drizzle ORM + PostgreSQL schema
-- **`lib/api-spec`** — OpenAPI spec (health only for now)
+- **`lib/api-spec`** — OpenAPI spec for the API
 - **`lib/api-client-react`** — Generated React Query hooks
 - **`lib/api-zod`** — Generated Zod schemas
 
 ## Database Schema
 - **`subscribers`** table: `id` (Telegram user ID, bigint PK), `name`, `email`, `profileName`, `expiryDate`, `createdAt`, `updatedAt`
+- **`customer_portal_access`** table: per-subscriber access-token hash and short-lived Netflix code/link cache for the Netlify customer portal
 
 ## API Endpoints
 - `GET    /api/healthz` — Health check
@@ -27,6 +28,8 @@ A Telegram bot + web admin dashboard for managing Netflix shared-account subscri
 - `DELETE /api/subscribers/:id` — Delete subscriber
 - `POST   /api/subscribers/check-expiry` — Trigger expiry notifications manually
 - `POST   /api/subscribers/admin-digest` — Trigger admin digest manually
+- `POST   /api/bot-panel/subscribers/customer-portal-link` — Create or rotate a customer's private portal link
+- `GET    /api/customer-portal` — Read current code state using the private portal token
 
 ## Bot Features
 - Users register on `/start` (saved to DB)

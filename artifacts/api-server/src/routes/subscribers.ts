@@ -1,16 +1,32 @@
 import { Router, type Request, type Response } from "express";
 import { createHash } from "node:crypto";
 import { createRemoteJWKSet, jwtVerify } from "jose";
-import { db, withDbRetry } from "@workspace/db";
-import { subscribersTable, updateSubscriberSchema, netflixAccountsTable, suppliersTable } from "@workspace/db";
+import {
+  customerPortalAccessTable,
+  db,
+  netflixAccountsTable,
+  subscribersTable,
+  suppliersTable,
+  updateSubscriberSchema,
+  withDbRetry,
+} from "@workspace/db";
 import { and, eq, sql } from "drizzle-orm";
 import {
+  CreateCustomerPortalLinkBody,
+  CreateCustomerPortalLinkResponse,
   ListBotPanelSuppliersResponse,
   RegisterBotPanelSubscriberBody,
   RegisterBotPanelSubscriberResponse,
 } from "@workspace/api-zod";
 import { generateUniqueCode } from "../lib/subscriber-codes.js";
 import { isDateExpired, todayInAlgiers } from "../lib/renewal-policy.js";
+import {
+  generateCustomerPortalToken,
+  getCustomerPortalSubscriber,
+  hashCustomerPortalToken,
+  isCustomerPortalAccessActive,
+} from "../lib/customer-portal.js";
+import { botPanelOrigins } from "../lib/bot-panel-origins.js";
 import { bot } from "../lib/bot.js";
 
 const router = Router();
@@ -391,6 +407,15 @@ router.post("/bot-panel/subscribers/deactivate", async (req, res): Promise<void>
             .set({ expiryDate: deactivatedExpiryDate, updatedAt: new Date() })
             .where(eq(subscribersTable.id, subscriberId));
         }
+        await tx.update(customerPortalAccessTable)
+          .set({
+            code: null,
+            codeLink: null,
+            codeReceivedAt: null,
+            codeExpiresAt: null,
+            updatedAt: new Date(),
+          })
+          .where(eq(customerPortalAccessTable.subscriberId, subscriberId));
         return true;
       }),
     );
@@ -448,6 +473,74 @@ router.post("/bot-panel/subscribers/renew", async (req, res): Promise<void> => {
   } catch (error) {
     req.log?.error({ err: error }, "Failed to renew subscriber from the subscription panel");
     res.status(500).json({ error: "تعذر تحديث تاريخ انتهاء اشتراك الزبون." });
+  }
+});
+
+router.post("/bot-panel/subscribers/customer-portal-link", async (req, res): Promise<void> => {
+  if (!(await requirePanelAdmin(req, res, 403))) return;
+
+  const parsed = CreateCustomerPortalLinkBody.safeParse(req.body);
+  if (
+    !parsed.success ||
+    Object.keys(req.body ?? {}).length !== 1 ||
+    !parsed.data?.panelId.trim()
+  ) {
+    res.status(400).json({ error: "يجب إرسال panelId كنص غير فارغ فقط." });
+    return;
+  }
+
+  const origin = req.header("origin");
+  if (!origin || !botPanelOrigins.has(origin)) {
+    res.status(403).json({ error: "لا يمكن إنشاء الرابط من هذا الموقع." });
+    return;
+  }
+
+  const subscriberId = pendingSubscriberId(parsed.data.panelId.trim());
+  try {
+    const subscriber = await getCustomerPortalSubscriber(subscriberId);
+    if (!subscriber) {
+      res.status(404).json({ error: "لم يتم العثور على اشتراك مرتبط بهذا الزبون." });
+      return;
+    }
+
+    if (!(await isCustomerPortalAccessActive(subscriber))) {
+      res.status(403).json({
+        error: "لا يمكن إصدار رابط لأن اشتراك الزبون أو حساب Netflix غير نشط.",
+      });
+      return;
+    }
+
+    const token = generateCustomerPortalToken();
+    await withDbRetry(() =>
+      db.insert(customerPortalAccessTable)
+        .values({
+          subscriberId,
+          tokenHash: hashCustomerPortalToken(token),
+          code: null,
+          codeLink: null,
+          codeReceivedAt: null,
+          codeExpiresAt: null,
+        })
+        .onConflictDoUpdate({
+          target: customerPortalAccessTable.subscriberId,
+          set: {
+            tokenHash: hashCustomerPortalToken(token),
+            code: null,
+            codeLink: null,
+            codeReceivedAt: null,
+            codeExpiresAt: null,
+            updatedAt: new Date(),
+          },
+        }),
+    );
+
+    res.json(CreateCustomerPortalLinkResponse.parse({
+      url: `${origin}/customer-portal.html#access=${encodeURIComponent(token)}`,
+      expiryDate: subscriber.expiryDate,
+    }));
+  } catch {
+    req.log?.error("Failed to create customer portal link");
+    res.status(500).json({ error: "تعذر إنشاء رابط الدخول للزبون." });
   }
 });
 

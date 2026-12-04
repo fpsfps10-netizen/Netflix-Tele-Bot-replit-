@@ -3,6 +3,7 @@ import { logger } from "./lib/logger";
 import cron from "node-cron";
 import { setupBotWebhook, checkExpiryAndNotify, sendAdminDigest, bot } from "./lib/bot.js";
 import { pool } from "@workspace/db";
+import { clearExpiredCustomerPortalCodes } from "./lib/customer-portal.js";
 
 // ─── Prevent ANY unhandled error from crashing the process ─────────────────
 process.on("unhandledRejection", (reason) => {
@@ -127,4 +128,11 @@ app.listen(port, async (err) => {
       logger.warn({ err: msg }, "DB keep-alive ping failed");
     }
   }, DB_PING_INTERVAL_MS);
+
+  const PORTAL_CODE_CLEANUP_INTERVAL_MS = 60 * 1000;
+  setInterval(() => {
+    clearExpiredCustomerPortalCodes().catch(() => {
+      logger.warn("Customer portal code cleanup failed");
+    });
+  }, PORTAL_CODE_CLEANUP_INTERVAL_MS);
 });

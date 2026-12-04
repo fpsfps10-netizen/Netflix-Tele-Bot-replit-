@@ -10,4 +10,7 @@ export * from "./botPanelNetflixAccount";
 export * from "./botPanelSubscriberInput";
 export * from "./botPanelSubscriberResult";
 export * from "./botPanelSupplier";
+export * from "./customerPortalCodeState";
+export * from "./customerPortalLinkInput";
+export * from "./customerPortalLinkResult";
 export * from "./healthStatus";
