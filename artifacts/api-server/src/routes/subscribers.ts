@@ -10,6 +10,7 @@ import {
   RegisterBotPanelSubscriberResponse,
 } from "@workspace/api-zod";
 import { generateUniqueCode } from "../lib/subscriber-codes.js";
+import { isDateExpired, todayInAlgiers } from "../lib/renewal-policy.js";
 import { bot } from "../lib/bot.js";
 
 const router = Router();
@@ -28,6 +29,12 @@ function pendingSubscriberId(panelId: string): number {
   const digest = createHash("sha256").update(panelId).digest();
   const suffix = digest.readBigUInt64BE(0) & ((1n << 48n) - 1n);
   return Number(1_000_000_000_000_000n + suffix);
+}
+
+function dateBefore(value: string): string {
+  const date = new Date(`${value}T00:00:00.000Z`);
+  date.setUTCDate(date.getUTCDate() - 1);
+  return date.toISOString().slice(0, 10);
 }
 
 async function isAuthorizedPanelAdmin(authorization: string | undefined): Promise<boolean> {
@@ -54,9 +61,10 @@ async function isAuthorizedPanelAdmin(authorization: string | undefined): Promis
 async function requirePanelAdmin(
   req: Request,
   res: Response,
+  missingConfigStatus: 403 | 503 = 503,
 ): Promise<boolean> {
   if (!process.env.FIREBASE_ADMIN_EMAILS?.trim()) {
-    res.status(503).json({ error: "Bot panel access is not configured." });
+    res.status(missingConfigStatus).json({ error: "Bot panel access is not configured." });
     return false;
   }
 
@@ -341,6 +349,60 @@ router.post("/bot-panel/subscribers", async (req, res): Promise<void> => {
   } catch (error) {
     req.log?.error({ err: error }, "Failed to register subscriber from the subscription panel");
     res.status(500).json({ error: "Could not register this customer in the bot. Please retry." });
+  }
+});
+
+router.post("/bot-panel/subscribers/deactivate", async (req, res): Promise<void> => {
+  if (!(await requirePanelAdmin(req, res, 403))) return;
+
+  const body = req.body;
+  if (
+    !body ||
+    typeof body !== "object" ||
+    Array.isArray(body) ||
+    Object.keys(body).length !== 1 ||
+    typeof body.panelId !== "string" ||
+    !body.panelId.trim() ||
+    body.panelId.trim().length > 200
+  ) {
+    res.status(400).json({ error: "يجب إرسال panelId كنص غير فارغ فقط." });
+    return;
+  }
+
+  const panelId = body.panelId.trim();
+  const subscriberId = pendingSubscriberId(panelId);
+  const today = todayInAlgiers();
+  const deactivatedExpiryDate = dateBefore(today);
+
+  try {
+    const found = await withDbRetry(() =>
+      db.transaction(async (tx) => {
+        const [subscriber] = await tx.select({
+          id: subscribersTable.id,
+          expiryDate: subscribersTable.expiryDate,
+        })
+          .from(subscribersTable)
+          .where(eq(subscribersTable.id, subscriberId))
+          .for("update");
+        if (!subscriber) return false;
+
+        if (!isDateExpired(subscriber.expiryDate, today)) {
+          await tx.update(subscribersTable)
+            .set({ expiryDate: deactivatedExpiryDate, updatedAt: new Date() })
+            .where(eq(subscribersTable.id, subscriberId));
+        }
+        return true;
+      }),
+    );
+
+    if (!found) {
+      res.status(404).json({ error: "لم يتم العثور على اشتراك مرتبط بهذا panelId." });
+      return;
+    }
+    res.json({ ok: true });
+  } catch (error) {
+    req.log?.error({ err: error }, "Failed to deactivate subscriber from the subscription panel");
+    res.status(500).json({ error: "تعذر تعطيل اشتراك الزبون." });
   }
 });
 

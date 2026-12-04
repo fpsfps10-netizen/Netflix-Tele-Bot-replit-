@@ -12,6 +12,9 @@ const botPanelOrigins = new Set([
   "https://bespoke-quokka-080074.netlify.app",
   "https://fastidious-platypus-713aba.netlify.app",
 ]);
+const deactivateBotPanelOrigins = new Set([
+  "https://bespoke-quokka-080074.netlify.app",
+]);
 
 app.use(
   pinoHttp({
@@ -32,13 +35,18 @@ app.use(
     },
   }),
 );
-app.use(
-  cors({
+app.use((req, res, next) => {
+  const allowedOrigins =
+    req.path.replace(/\/+$/, "").toLowerCase() ===
+    "/api/bot-panel/subscribers/deactivate"
+      ? deactivateBotPanelOrigins
+      : botPanelOrigins;
+  return cors({
     origin: (origin, callback) => {
-      callback(null, Boolean(origin && botPanelOrigins.has(origin)));
+      callback(null, Boolean(origin && allowedOrigins.has(origin)));
     },
-  }),
-);
+  })(req, res, next);
+});
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
