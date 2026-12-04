@@ -12,8 +12,7 @@ import { generateUniqueCode } from "./subscriber-codes.js";
 import { storeCustomerPortalCode } from "./customer-portal.js";
 
 const WHATSAPP_LINK = "https://wa.me/213555862000";
-const DASHBOARD_URL = "https://netflix-tele-bot--fpsfps10.replit.app";
-
+const DASHBOARD_URL = "https://mrnflix-admin.onrender.com/";
 /** Safe answerCbQuery — never throws */
 async function safeAnswer(ctx: Context, text?: string) {
   try { await ctx.answerCbQuery(text); } catch { /* ignore */ }
