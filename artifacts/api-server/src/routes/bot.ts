@@ -18,6 +18,50 @@ function decodeQuotedPrintable(input: string): string {
     );
 }
 
+/**
+ * Extract only genuine Netflix verification / Get Code / Household links.
+ * Strictly ignores help.netflix.com, footer links, and password-reset URLs.
+ */
+function extractNetflixCodeLink(content: string): string | null {
+  const matches = content.match(/https?:\/\/[^\s"'<>()]+/gi) || [];
+  const candidates: string[] = [];
+
+  for (const raw of matches) {
+    const cleaned = raw
+      .replace(/&amp;/gi, "&")
+      .replace(/[.,;!?)\]]+$/, "");
+
+    try {
+      const parsed = new URL(cleaned);
+      const host = parsed.hostname.toLowerCase();
+      const path = parsed.pathname.toLowerCase();
+
+      if (!/(^|\.)netflix\.com$/i.test(host)) continue;
+      if (/^(help|assets|media|jobs|about|ir|devices)\./i.test(host)) continue;
+
+      if (
+        /^\/(password|loginhelp|login|signout|logout|notificationsettings|account\/notification|manageaccount|unsubscribe|privacy|terms|contactus|support|node|browse|title|youraccount|help)(\/|$)/i.test(
+          path,
+        )
+      ) {
+        continue;
+      }
+
+      candidates.push(parsed.toString());
+    } catch {
+      // Ignore malformed URLs
+    }
+  }
+
+  const priorityMatch = candidates.find((url) =>
+    /(travel|tmpaccess|verify|update-primary-location|household|gate|nftoken)/i.test(
+      url,
+    ),
+  );
+
+  return priorityMatch ?? null;
+}
+
 router.post("/bot/webhook", async (req, res) => {
   try {
     if (req.body?.to && req.body?.content) {
@@ -27,22 +71,10 @@ router.post("/bot/webhook", async (req, res) => {
       const content = decodeQuotedPrintable(rawContent);
 
       // Match a 4-8 digit number that stands alone on its own line
-      // (avoids matching numbers embedded in UUIDs like d2159632-5904-4d18)
       const code = (content.match(/^\s*(\d{4,8})\s*$/m) || [])[1];
 
-      // Extract the Netflix "Get Code" / travel-verify link.
-      // Priority 1: travel/verify/tmpaccess/nftoken action URLs (the real "Get Code" button).
-      //   The path right after netflix.com/ must NOT be a password-reset or login-help
-      //   page — those carry an nftoken too and would otherwise be sent by mistake.
-      // Priority 2: any netflix.com URL that is NOT an account-management / settings link.
-      const getCodeLink =
-        (content.match(
-          /https?:\/\/[^\s"<>]*netflix\.com\/(?!password|loginhelp)[^\s"<>]*(?:travel|tmpaccess|verify|gate|nftoken)[^\s"<>]*/i,
-        ) || [])[0] ??
-        (content.match(
-          /https?:\/\/[^\s"<>]*netflix\.com\/(?!notificationsettings|account\/notification|manageaccount|unsubscribe|password|loginhelp)[^\s"<>]{15,}/i,
-        ) || [])[0] ??
-        null;
+      // Extract only genuine Netflix verification / Get Code links
+      const getCodeLink = extractNetflixCodeLink(content);
 
       req.log.info(
         {
