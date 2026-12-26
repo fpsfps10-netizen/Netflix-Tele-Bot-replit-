@@ -48,7 +48,6 @@ app.listen(port, async (err) => {
   await wakeDatabase();
 
   if (isProduction) {
-    // ── PRODUCTION: always use the stable .replit.app webhook ─────────────
     const allDomains = (process.env.REPLIT_DOMAINS ?? "")
       .split(",")
       .map((d) => d.trim())
@@ -65,13 +64,6 @@ app.listen(port, async (err) => {
       logger.error("No domain found in REPLIT_DOMAINS — bot will not receive updates");
     }
   } else {
-    // ── DEVELOPMENT ───────────────────────────────────────────────────────
-    // DO NOT poll by default. bot.launch() (long polling) calls deleteWebhook
-    // and consumes ALL Telegram updates for the shared bot token — this HIJACKS
-    // the live production bot, routing real customers into the dev database
-    // while Netflix code emails (sent to the prod webhook) can't find them.
-    // Only opt in explicitly (e.g. when production is intentionally offline and
-    // you accept that dev will take over the bot).
     if (process.env.ENABLE_DEV_BOT_POLLING === "true") {
       logger.warn(
         "ENABLE_DEV_BOT_POLLING=true — starting dev polling. This DELETES the " +
@@ -92,10 +84,7 @@ app.listen(port, async (err) => {
     }
   }
 
-  // ── Cron jobs ─────────────────────────────────────────────────────────
-  // PRODUCTION ONLY. These send real Telegram messages (expiry warnings, admin
-  // digest) using the shared bot token. Running them in dev would push messages
-  // to real customers/admins built from dev data. Keep them off outside prod.
+  // ── Cron jobs (PRODUCTION ONLY) ───────────────────────────────────────
   if (isProduction) {
     cron.schedule("0 10 * * *", async () => {
       logger.info("Running daily expiry check");
@@ -109,30 +98,14 @@ app.listen(port, async (err) => {
       await sendAdminDigest().catch((err) =>
         logger.error({ err }, "Admin digest failed"),
       );
+      await clearExpiredCustomerPortalCodes().catch(() => {
+        logger.warn("Customer portal code cleanup failed");
+      });
     });
   } else {
     logger.info("Development mode — cron jobs disabled (no live Telegram side effects)");
   }
 
-  // ── Keep-alive: ping DB every 4 minutes to prevent Neon from suspending ──
-  // Note: to prevent Replit deployment from sleeping, use an EXTERNAL service
-  // like UptimeRobot (free) pointing to /api/healthz every 5 minutes.
-  // Self-pinging from within the process does NOT prevent Replit from sleeping.
-  const DB_PING_INTERVAL_MS = 4 * 60 * 1000; // 4 minutes
-  setInterval(async () => {
-    try {
-      await pool.query("SELECT 1");
-      logger.debug("DB keep-alive ping OK");
-    } catch (dbErr: unknown) {
-      const msg = dbErr instanceof Error ? dbErr.message : String(dbErr);
-      logger.warn({ err: msg }, "DB keep-alive ping failed");
-    }
-  }, DB_PING_INTERVAL_MS);
-
-  const PORTAL_CODE_CLEANUP_INTERVAL_MS = 60 * 1000;
-  setInterval(() => {
-    clearExpiredCustomerPortalCodes().catch(() => {
-      logger.warn("Customer portal code cleanup failed");
-    });
-  }, PORTAL_CODE_CLEANUP_INTERVAL_MS);
+  // Keep-alive DB ping and per-minute cleanup removed so Neon scales to zero
+  // when idle and stays low-cost.
 });
