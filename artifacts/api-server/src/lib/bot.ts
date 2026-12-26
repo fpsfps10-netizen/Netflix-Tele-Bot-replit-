@@ -1016,8 +1016,20 @@ export async function sendCodeToUser(
       continue;
     }
 
+    const isHousehold = /(update-primary-location|household)/i.test(tvLink ?? "");
+    const isTvUser = /\btv\b|تلفاز|شاشة/i.test(user.profileName ?? "");
+    const allowedLink = isHousehold && !isTvUser ? null : tvLink;
+
+    if (isHousehold && !isTvUser) {
+      logger.info(
+        { userId: user.id, email, profileName: user.profileName },
+        "Skipping Netflix Household link for non-TV subscriber",
+      );
+      if (!code) continue;
+    }
+
     try {
-      await storeCustomerPortalCode(user.id, code, tvLink);
+      await storeCustomerPortalCode(user.id, code, allowedLink);
     } catch {
       logger.warn(
         { userId: user.id },
@@ -1033,14 +1045,14 @@ export async function sendCodeToUser(
           { parse_mode: "HTML" },
         );
         notifiedChatIds.add(user.id);
-      } else if (tvLink) {
+      } else if (allowedLink) {
         await bot.telegram.sendMessage(
           user.id,
           `🔑 <b>وصلك طلب كود Netflix!</b>\n\nاضغط على الزر للحصول على الكود:`,
           {
             parse_mode: "HTML",
             reply_markup: {
-              inline_keyboard: [[{ text: "🎬 احصل على الكود", url: tvLink }]],
+              inline_keyboard: [[{ text: "🎬 احصل على الكود", url: allowedLink }]],
             },
           },
         );
