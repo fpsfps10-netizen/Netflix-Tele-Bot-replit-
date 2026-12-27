@@ -14,7 +14,6 @@ import { and, eq, sql } from "drizzle-orm";
 import {
   CreateCustomerPortalLinkBody,
   CreateCustomerPortalLinkResponse,
-  ListBotPanelSuppliersResponse,
   RegisterBotPanelSubscriberBody,
   RegisterBotPanelSubscriberResponse,
 } from "@workspace/api-zod";
@@ -126,12 +125,14 @@ router.get("/bot-panel/suppliers", async (req, res): Promise<void> => {
       accountsBySupplier.set(account.supplierId, supplierAccounts);
     }
 
-    res.json(ListBotPanelSuppliersResponse.parse(
+    // Send directly without ListBotPanelSuppliersResponse.parse() so Zod doesn't strip expiryDate
+    res.json(
       suppliers.map((supplier) => ({
-        ...supplier,
+        id: supplier.id,
+        name: supplier.name,
         accounts: accountsBySupplier.get(supplier.id) ?? [],
       })),
-    ));
+    );
   } catch (error) {
     req.log?.error({ err: error }, "Failed to list suppliers for the subscription panel");
     res.status(500).json({ error: "Could not load suppliers. Please retry." });
