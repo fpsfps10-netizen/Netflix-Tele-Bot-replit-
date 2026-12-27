@@ -5,9 +5,11 @@ import { and, desc, eq, sql } from "drizzle-orm";
 import {
   customerPortalAccessTable,
   db,
+  netflixAccountsTable,
   resellerAccountsTable,
   resellersTable,
   subscribersTable,
+  suppliersTable,
   withDbRetry,
 } from "@workspace/db";
 import { isDateExpired, todayInAlgiers } from "../lib/renewal-policy.js";
@@ -36,6 +38,103 @@ function shadowSubscriberId(resellerId: number, email: string): number {
     .digest();
   const suffix = digest.readBigUInt64BE(0) & ((1n << 48n) - 1n);
   return Number(1_000_000_000_000_000n + suffix);
+}
+
+async function syncSupplierAccountsForReseller(
+  reseller: { id: number; name: string },
+  existingAccounts: Array<{ id: number; resellerId: number; email: string; expiryDate: string }>,
+): Promise<Array<{ id: number; resellerId: number; email: string; expiryDate: string }>> {
+  const normName = reseller.name.trim().toLowerCase();
+  if (!normName) return existingAccounts;
+
+  const [matchingSupplier] = await withDbRetry(() =>
+    db
+      .select({ id: suppliersTable.id, name: suppliersTable.name })
+      .from(suppliersTable)
+      .where(sql`lower(trim(${suppliersTable.name})) = ${normName}`)
+      .limit(1),
+  );
+  if (!matchingSupplier) return existingAccounts;
+
+  const supplierAccounts = await withDbRetry(() =>
+    db
+      .select({
+        id: netflixAccountsTable.id,
+        email: netflixAccountsTable.email,
+        expiryDate: netflixAccountsTable.expiryDate,
+      })
+      .from(netflixAccountsTable)
+      .where(eq(netflixAccountsTable.supplierId, matchingSupplier.id)),
+  );
+  if (!supplierAccounts.length) return existingAccounts;
+
+  const today = todayInAlgiers();
+  const existingEmails = new Set(existingAccounts.map((a) => a.email.trim().toLowerCase()));
+  const merged = [...existingAccounts];
+
+  for (const supAcc of supplierAccounts) {
+    const email = (supAcc.email ?? "").trim().toLowerCase();
+    if (!email || existingEmails.has(email)) continue;
+
+    // Default expiry to 30 days ahead if supplier account has no explicit expiryDate
+    const fallbackExpiry = (() => {
+      const d = new Date(`${today}T00:00:00.000Z`);
+      d.setUTCDate(d.getUTCDate() + 30);
+      return d.toISOString().slice(0, 10);
+    })();
+    const expiryDate =
+      supAcc.expiryDate && isValidDate(supAcc.expiryDate)
+        ? supAcc.expiryDate
+        : fallbackExpiry;
+
+    // Skip already-expired supplier accounts
+    if (isDateExpired(expiryDate, today)) continue;
+
+    try {
+      const [inserted] = await withDbRetry(() =>
+        db.insert(resellerAccountsTable).values({ resellerId: reseller.id, email, expiryDate }).returning(),
+      );
+      if (inserted) {
+        merged.push(inserted);
+        existingEmails.add(email);
+      }
+
+      // Ensure incoming email codes are captured even if no retail subscriber exists
+      const shadowId = shadowSubscriberId(reseller.id, email);
+      const [existingSub] = await withDbRetry(() =>
+        db.select({ id: subscribersTable.id }).from(subscribersTable).where(eq(subscribersTable.id, shadowId)).limit(1),
+      );
+      if (!existingSub) {
+        const code = await generateUniqueCode();
+        await withDbRetry(() =>
+          db.insert(subscribersTable).values({
+            id: shadowId,
+            code,
+            name: `جملة: ${reseller.name}`,
+            email,
+            profileName: "جملة",
+            expiryDate,
+            supplierId: matchingSupplier.id,
+            netflixAccountId: supAcc.id,
+          }),
+        );
+        await withDbRetry(() =>
+          db.insert(customerPortalAccessTable).values({
+            subscriberId: shadowId,
+            tokenHash: hashCustomerPortalToken(generateCustomerPortalToken()),
+            code: null,
+            codeLink: null,
+            codeReceivedAt: null,
+            codeExpiresAt: null,
+          }).onConflictDoNothing(),
+        );
+      }
+    } catch {
+      // Ignore transient duplicate insert races
+    }
+  }
+
+  return merged;
 }
 
 async function requirePanelAdmin(req: Request, res: Response): Promise<boolean> {
@@ -306,9 +405,10 @@ router.get("/reseller-portal", async (req, res): Promise<void> => {
     }
 
     const today = todayInAlgiers();
-    const allAccounts = await withDbRetry(() =>
+    const rawAccounts = await withDbRetry(() =>
       db.select().from(resellerAccountsTable).where(eq(resellerAccountsTable.resellerId, reseller.id)),
     );
+    const allAccounts = await syncSupplierAccountsForReseller(reseller, rawAccounts);
     const activeAccounts = allAccounts
       .filter((a) => !isDateExpired(a.expiryDate, today))
       .map((a) => ({ id: a.id, email: a.email, expiryDate: a.expiryDate }));
@@ -405,9 +505,10 @@ router.post("/reseller-portal/customer-link", async (req, res): Promise<void> =>
     }
 
     const today = todayInAlgiers();
-    const resellerAccounts = await withDbRetry(() =>
+    const rawResellerAccounts = await withDbRetry(() =>
       db.select().from(resellerAccountsTable).where(eq(resellerAccountsTable.resellerId, reseller.id)),
     );
+    const resellerAccounts = await syncSupplierAccountsForReseller(reseller, rawResellerAccounts);
     const matched = resellerAccounts.find(
       (a) => a.email.toLowerCase() === email && !isDateExpired(a.expiryDate, today),
     );
