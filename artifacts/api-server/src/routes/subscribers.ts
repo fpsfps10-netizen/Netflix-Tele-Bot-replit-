@@ -112,16 +112,17 @@ router.get("/bot-panel/suppliers", async (req, res): Promise<void> => {
           id: netflixAccountsTable.id,
           supplierId: netflixAccountsTable.supplierId,
           email: netflixAccountsTable.email,
+          expiryDate: netflixAccountsTable.expiryDate,
         })
           .from(netflixAccountsTable)
           .orderBy(netflixAccountsTable.email),
       ),
     ]);
 
-    const accountsBySupplier = new Map<number, Array<{ id: number; email: string }>>();
+    const accountsBySupplier = new Map<number, Array<{ id: number; email: string; expiryDate: string | null }>>();
     for (const account of accounts) {
       const supplierAccounts = accountsBySupplier.get(account.supplierId) ?? [];
-      supplierAccounts.push({ id: account.id, email: account.email });
+      supplierAccounts.push({ id: account.id, email: account.email, expiryDate: account.expiryDate ?? null });
       accountsBySupplier.set(account.supplierId, supplierAccounts);
     }
 
