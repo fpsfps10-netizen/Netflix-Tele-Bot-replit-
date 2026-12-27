@@ -63,6 +63,7 @@ router.get("/suppliers/:id", async (req, res) => {
       email: netflixAccountsTable.email,
       password: netflixAccountsTable.password,
       maxProfiles: netflixAccountsTable.maxProfiles,
+      expiryDate: netflixAccountsTable.expiryDate,
       notes: netflixAccountsTable.notes,
       createdAt: netflixAccountsTable.createdAt,
       updatedAt: netflixAccountsTable.updatedAt,
